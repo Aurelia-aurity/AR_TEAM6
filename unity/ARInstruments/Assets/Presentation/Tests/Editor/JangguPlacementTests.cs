@@ -13,6 +13,44 @@ public sealed class JangguPlacementTests
     private const string ScenePath = "Assets/Presentation/Scenes/JangguPlacementPreview.unity";
     private const string PrefabPath = "Assets/Presentation/Prefabs/Janggu.prefab";
 
+    [UnityTest]
+    public IEnumerator LiveSceneWaitsForPrimaryInputWithoutPreviewSources()
+    {
+        EditorSceneManager.OpenScene("Assets/Presentation/Scenes/JangguPlacementLive.unity");
+        Assert.That(Object.FindFirstObjectByType<CameraDisplayPreviewSource>(), Is.Null);
+        Assert.That(Object.FindFirstObjectByType<MalletCursorPreviewSource>(), Is.Null);
+        var input = GameObject.Find("PrimaryCameraInput");
+        Assert.That(input, Is.Not.Null);
+        // Supply the camera events in this test without opening a hardware device.
+        input.SetActive(false);
+        yield return new EnterPlayMode();
+        yield return null;
+
+        var display = Object.FindFirstObjectByType<CameraDisplayView>();
+        Assert.That(display.GetComponent<CameraFramePresenter>().isActiveAndEnabled, Is.True);
+        Assert.That(display.Status, Is.EqualTo(CameraDisplayStatus.Waiting));
+        var viewport = display.transform.Find("PreviewFrame/VideoViewport");
+        Assert.That(viewport.Find("WaitingPlaceholder").gameObject.activeInHierarchy, Is.True);
+        var state = new CameraInputStateData
+        {
+            CameraId = "primary", SessionId = System.Guid.NewGuid(),
+            State = CameraInputState.Streaming, ChangedAtMs = 1
+        };
+        GameEventBus.PublishCameraInputState(state);
+        GameEventBus.PublishCameraFrame(new CameraFrameData
+        {
+            CameraId = state.CameraId, SessionId = state.SessionId,
+            Texture = Texture2D.whiteTexture, ReceivedAtMs = 2
+        });
+        yield return null;
+        var image = viewport.Find("MirrorRoot/CameraImage").GetComponent<RawImage>();
+        Assert.That(image.texture, Is.SameAs(Texture2D.whiteTexture));
+        Assert.That(viewport.Find("MirrorRoot/InstrumentImage").GetComponent<RawImage>().enabled, Is.True);
+        Assert.That(Object.FindFirstObjectByType<InstrumentPlacementControls>().Instrument, Is.Not.Null);
+        yield return new ExitPlayMode();
+        EditorSceneManager.OpenScene(ScenePath);
+    }
+
     [Test]
     public void SceneReusesJangguPrefabAndKeepsWorldPoseOutsideMirror()
     {

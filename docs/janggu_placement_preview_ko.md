@@ -14,6 +14,12 @@ FR-003의 장구 생성·위치·회전·크기 설정과 FR-004의 합성 구�
 
 Play 중 조절한 값은 실행을 종료하면 저장되지 않습니다. 기본 배치를 저장하려면 Play를 끈 상태에서 씬의 `Janggu` 오브젝트 Transform을 수정하고 씬을 저장합니다. `Reset pose`는 해당 실행 시작 시의 Transform으로 복귀합니다.
 
+## 실입력용 씬 실행
+
+Unity에서 `Assets/Presentation/Scenes/JangguPlacementLive.unity`를 열고 Play를 누릅니다. `PrimaryCameraInput`의 `GpuMalletTracker`가 카메라를 열고, `CameraDisplay`의 `CameraFramePresenter`가 논리 ID `primary`의 상태와 프레임을 수신합니다. `TestVideoInput`과 `TestTrackingInput`은 이 씬에서 꺼져 있습니다.
+
+첫 프레임 전에는 영상 영역에 대기 안내가 표시됩니다. 실제 카메라 영상 표시와 재시작 검증에는 [PR #13의 프레임·상태 발행](https://github.com/Aurelia-aurity/AR_TEAM6/pull/13)이 필요합니다. 프레임 수신 후에는 기존 장구 렌더러와 자세 슬라이더를 사용할 수 있습니다. 현재 장구는 미리보기의 고정 투영을 사용하며, 마커 기준 배치는 후속 단계입니다.
+
 ## 구조와 좌표
 
 - 장구는 UI 밖의 월드 공간에 있는 기존 프리팹 인스턴스입니다. 원본 프리팹과 GLB를 변경하지 않습니다.
