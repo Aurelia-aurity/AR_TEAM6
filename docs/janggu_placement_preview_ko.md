@@ -20,6 +20,8 @@ Unity에서 `Assets/Presentation/Scenes/JangguPlacementLive.unity`를 열고 Pla
 
 첫 프레임 전에는 영상 영역에 대기 안내가 표시됩니다. 실제 카메라 영상 표시와 재시작 검증에는 [PR #13의 프레임·상태 발행](https://github.com/Aurelia-aurity/AR_TEAM6/pull/13)이 필요합니다. 프레임 수신 후에는 기존 장구 렌더러와 자세 슬라이더를 사용할 수 있습니다. 현재 장구는 미리보기의 고정 투영을 사용하며, 마커 기준 배치는 후속 단계입니다.
 
+고정 마커 인쇄, 보드 실측, 휴대폰 촬영 및 보정값 계산 방법은 [마커·보정 준비 안내](calibration/README.md)를 참고합니다.
+
 ## 구조와 좌표
 
 - 장구는 UI 밖의 월드 공간에 있는 기존 프리팹 인스턴스입니다. 원본 프리팹과 GLB를 변경하지 않습니다.
