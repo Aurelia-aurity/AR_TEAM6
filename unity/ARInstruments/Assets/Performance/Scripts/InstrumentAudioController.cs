@@ -2,11 +2,11 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using static JangguSoundProfile;
+using static InstrumentSoundProfile;
 
 /// <summary>
 /// Runtime audio synthesizer subscribing to GameEventBus.OnValidHit.
-/// Maintains a pooled voice bank and shared JangguOutputLimiter on active listeners.
+/// Maintains a pooled voice bank and shared InstrumentOutputLimiter on active listeners.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class InstrumentAudioController : MonoBehaviour
@@ -19,7 +19,7 @@ public sealed class InstrumentAudioController : MonoBehaviour
 
     private readonly List<AudioSource> primaryVoices = new List<AudioSource>(InitialVoicesPerSource);
     private readonly List<AudioSource> secondaryVoices = new List<AudioSource>(InitialVoicesPerSource);
-    private readonly List<JangguOutputLimiter> limiters = new List<JangguOutputLimiter>();
+    private readonly List<InstrumentOutputLimiter> limiters = new List<InstrumentOutputLimiter>();
     private Coroutine pendingLimiterAcquisition;
 
     public bool IsAnyVoicePlaying
@@ -89,7 +89,7 @@ public sealed class InstrumentAudioController : MonoBehaviour
 
         for (int i = 0; i < limiters.Count; i++)
         {
-            JangguOutputLimiter limiter = limiters[i];
+            InstrumentOutputLimiter limiter = limiters[i];
             if (limiter != null && --limiter.PreviewUsers == 0)
             {
                 limiter.PreviewUsers = -1;
@@ -140,7 +140,7 @@ public sealed class InstrumentAudioController : MonoBehaviour
             return;
         }
 
-        int strength = GetStrengthIndex(hit.HitForce);
+        int strength = JangguSoundProfile.GetStrengthIndex(hit.HitForce);
         switch (hit.InstrumentId)
         {
             case "janggu_head_a_inner":
@@ -243,10 +243,10 @@ public sealed class InstrumentAudioController : MonoBehaviour
                 continue;
             }
 
-            var limiter = listener.GetComponent<JangguOutputLimiter>();
+            var limiter = listener.GetComponent<InstrumentOutputLimiter>();
             if (limiter == null)
             {
-                limiter = listener.gameObject.AddComponent<JangguOutputLimiter>();
+                limiter = listener.gameObject.AddComponent<InstrumentOutputLimiter>();
                 limiter.PreviewUsers = 1;
                 limiters.Add(limiter);
             }

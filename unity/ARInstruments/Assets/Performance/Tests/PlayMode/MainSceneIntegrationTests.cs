@@ -91,8 +91,8 @@ public sealed class MainSceneIntegrationTests
         Assert.That(hits[0].InstrumentId, Is.EqualTo("janggu_head_a_inner"));
         Assert.That(hits[0].MalletId, Is.EqualTo(1));
         Assert.That(audioController.IsAnyVoicePlaying, Is.True, "Valid hit must start audio playback.");
-        Assert.That(UnityEngine.Object.FindFirstObjectByType<JangguOutputLimiter>(), Is.Not.Null,
-            "Active AudioListener must have JangguOutputLimiter attached.");
+        Assert.That(UnityEngine.Object.FindFirstObjectByType<InstrumentOutputLimiter>(), Is.Not.Null,
+            "Active AudioListener must have InstrumentOutputLimiter attached.");
         Assert.That(Vector3.Distance(headAInner.localPosition, restLocalPosition), Is.GreaterThan(0.0005f),
             "HitRegionVibration must displace the struck region.");
     }
