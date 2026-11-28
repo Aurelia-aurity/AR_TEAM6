@@ -27,6 +27,16 @@ public sealed class JangguPlacementTests
         yield return null;
 
         var display = Object.FindFirstObjectByType<CameraDisplayView>();
+        Canvas.ForceUpdateCanvases();
+        var bar = (RectTransform)display.transform.Find("ScreenControls/SafeArea/BottomBar");
+        var barCorners = new Vector3[4];
+        bar.GetWorldCorners(barCorners);
+        Assert.That(barCorners[0].x, Is.EqualTo(Screen.safeArea.xMin).Within(1));
+        Assert.That(barCorners[0].y, Is.EqualTo(Screen.safeArea.yMin).Within(1));
+        Assert.That(barCorners[2].x, Is.EqualTo(Screen.safeArea.xMax).Within(1));
+        var footerCorners = new Vector3[4];
+        ((RectTransform)display.transform.Find("Footer")).GetWorldCorners(footerCorners);
+        Assert.That(footerCorners[0].y, Is.GreaterThanOrEqualTo(barCorners[2].y));
         Assert.That(display.GetComponent<CameraFramePresenter>().isActiveAndEnabled, Is.True);
         Assert.That(display.Status, Is.EqualTo(CameraDisplayStatus.Waiting));
         var viewport = display.transform.Find("PreviewFrame/VideoViewport");

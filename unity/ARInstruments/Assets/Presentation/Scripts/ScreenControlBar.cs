@@ -87,13 +87,21 @@ public sealed class ScreenControlBar : MonoBehaviour
     {
         RectTransform canvasRect = Rect("ScreenControls", transform);
         var canvas = canvasRect.gameObject.AddComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        if (canvas.isRootCanvas)
+        {
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            var scaler = canvasRect.gameObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1280, 720);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+        }
+        else
+        {
+            // Nested canvases inherit the parent's scale but need explicit full-screen bounds.
+            Stretch(canvasRect);
+        }
         canvas.overrideSorting = true;
         canvas.sortingOrder = 100;
-        var scaler = canvasRect.gameObject.AddComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1280, 720);
-        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
         canvasRect.gameObject.AddComponent<GraphicRaycaster>();
         root = Rect("SafeArea", canvasRect);
         Stretch(root);
