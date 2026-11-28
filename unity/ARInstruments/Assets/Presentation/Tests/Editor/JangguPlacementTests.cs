@@ -45,8 +45,10 @@ public sealed class JangguPlacementTests
         yield return null;
         var image = viewport.Find("MirrorRoot/CameraImage").GetComponent<RawImage>();
         Assert.That(image.texture, Is.SameAs(Texture2D.whiteTexture));
-        Assert.That(viewport.Find("MirrorRoot/InstrumentImage").GetComponent<RawImage>().enabled, Is.True);
-        Assert.That(Object.FindFirstObjectByType<InstrumentPlacementControls>().Instrument, Is.Not.Null);
+        Assert.That(image.isActiveAndEnabled, Is.True);
+        Assert.That(viewport.Find("MirrorRoot/InstrumentImage"), Is.Null);
+        Assert.That(Object.FindFirstObjectByType<InstrumentPlacementControls>(), Is.Null);
+        Assert.That(GameObject.Find("Janggu"), Is.Null);
         yield return new ExitPlayMode();
         EditorSceneManager.OpenScene(ScenePath);
     }
