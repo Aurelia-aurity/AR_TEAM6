@@ -152,6 +152,12 @@ public sealed class GpuMalletTracker : MonoBehaviour
     private readonly Vector3[] lastTip = new Vector3[2];
     private readonly double[] tipTime = new double[2];
 
+    private void ClearPreviousPlayContext(long _)
+    {
+        playContext = null;
+        Array.Clear(tipTime, 0, tipTime.Length);
+    }
+
     private void ApplyPlayContext(PlayContextSnapshot context)
     {
         if (context.Session != sessionId || context.Version != GameEventBus.ContextVersion) return;
@@ -175,6 +181,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
         {
             cameraId = "primary";
         }
+        GameEventBus.OnContextVersionChanged += ClearPreviousPlayContext;
         GameEventBus.OnPlayContextProposed += ApplyPlayContext;
         sessionId = Guid.NewGuid();
         frameSequence = 0;
@@ -603,6 +610,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
 
     private void OnDisable()
     {
+        GameEventBus.OnContextVersionChanged -= ClearPreviousPlayContext;
         GameEventBus.OnPlayContextProposed -= ApplyPlayContext;
         playContext = null;
         GameEventBus.OnCalibrationCompleted -= ApplyCalibration;

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
@@ -85,7 +86,7 @@ public sealed class JangguPlacementTests
     }
 
     [UnityTest]
-    public IEnumerator LiveInstrumentSelectionReplacesModelOnTheMarker()
+    public IEnumerator LiveInstrumentSelectionReplacesModelAndRequiresRestart()
     {
         if (!File.Exists("Library/MarkerPython/Scripts/python.exe"))
             Assert.Ignore("Requires the Windows Editor marker worker environment.");
@@ -97,22 +98,33 @@ public sealed class JangguPlacementTests
         var axes = Object.FindFirstObjectByType<LiveMarkerAxes>(FindObjectsInactive.Include);
         var overlay = Object.FindFirstObjectByType<MarkerInstrumentImage>(FindObjectsInactive.Include);
         Assert.That(overlay, Is.Not.Null);
+        var receivedHits = new List<HitEvent>();
+        GameEventBus.OnValidHit += receivedHits.Add;
+        GameEventBus.OnPlayContextProposed += context => GameEventBus.ReportTrackingContext(context.Version, true);
         var state = new CameraInputStateData { CameraId = "primary", DeviceName = "DroidCam Video",
             SessionId = System.Guid.NewGuid(), State = CameraInputState.Streaming, ChangedAtMs = 1 };
         GameEventBus.PublishCameraInputState(state);
         var texture = CreateMarkerFrame();
         long sequence = 0;
+        long stoppedVersion = 0;
         GameObject previous = null;
         RenderTexture projectionTexture = null;
         foreach (var (selection, cloneName) in new[] { (ScreenInstrument.Janggu, "Janggu(Clone)"),
             (ScreenInstrument.Buk, "Buk(Clone)"), (ScreenInstrument.Janggu, "Janggu(Clone)") })
         {
-            controls.SelectInstrument(selection);
+            if (controls.IsRunning)
+            {
+                stoppedVersion = GameEventBus.ContextVersion;
+                SwitchFromPlaying(controls, selection, axes, previous, stoppedVersion);
+            }
+            else controls.SelectInstrument(selection);
             if (previous != null)
             {
                 Assert.That(previous.activeSelf, Is.False);
                 Assert.That(overlay.enabled, Is.False);
                 Assert.That(axes.PlacementConfirmed, Is.False);
+                Assert.That(controls.IsRunning, Is.False);
+                Assert.That(GameEventBus.IsActiveContext(stoppedVersion), Is.False);
             }
 
             double deadline = Time.realtimeSinceStartupAsDouble + 12;
@@ -130,16 +142,72 @@ public sealed class JangguPlacementTests
             Assert.That(model.transform.parent.childCount, Is.EqualTo(1));
             AssertModelAligned(model);
 
+            if (selection == ScreenInstrument.Janggu)
+            {
+                long versionBeforeConfirming = GameEventBus.ContextVersion;
+                controls.ToggleRun();
+                Assert.That(controls.IsRunning, Is.False);
+                Assert.That(GameEventBus.ContextVersion, Is.EqualTo(versionBeforeConfirming));
+            }
             axes.TogglePlacement();
             Assert.That(axes.PlacementConfirmed, Is.True);
+            Assert.That(controls.IsRunning, Is.False);
             if (projectionTexture == null) projectionTexture = (RenderTexture)overlay.mainTexture;
             Assert.That(overlay.mainTexture, Is.SameAs(projectionTexture));
             AssertVisibleModelOnTransparentBackground(projectionTexture);
+
+            if (selection == ScreenInstrument.Janggu)
+            {
+                controls.ToggleRun();
+                Assert.That(controls.IsRunning, Is.True);
+                long currentVersion = GameEventBus.ContextVersion;
+                controls.SelectInstrument(selection);
+                Assert.That(controls.IsRunning && axes.PlacementConfirmed, Is.True);
+                Assert.That(GameEventBus.IsActiveContext(currentVersion), Is.True);
+                if (stoppedVersion > 0)
+                {
+                    var surface = model.transform.Find("Head_A_Inner Strike Surface");
+                    SendMalletCrossing(surface, stoppedVersion, 0);
+                    Assert.That(receivedHits, Is.Empty);
+                    SendMalletCrossing(surface, currentVersion, 0);
+                    Assert.That(receivedHits.Single().InstrumentId, Is.EqualTo("janggu_head_a_inner"));
+                }
+            }
             previous = model;
         }
 
         Object.Destroy(texture);
         yield return new ExitPlayMode();
+    }
+
+    private static void SwitchFromPlaying(ScreenControlState controls, ScreenInstrument selection,
+        LiveMarkerAxes axes, GameObject model, long stoppedVersion)
+    {
+        bool invalidated = false;
+        int stopNotifications = 0;
+        void OnContextChanged(long version)
+        {
+            Assert.That(version, Is.GreaterThan(stoppedVersion));
+            Assert.That(GameEventBus.IsActiveContext(stoppedVersion), Is.False);
+            invalidated = true;
+        }
+        void OnRunningChanged(bool running)
+        {
+            Assert.That(running, Is.False);
+            Assert.That(invalidated, Is.True);
+            Assert.That(axes.PlacementConfirmed && model.activeSelf, Is.True);
+            stopNotifications++;
+        }
+
+        GameEventBus.OnContextVersionChanged += OnContextChanged;
+        GameEventBus.OnSessionRunningChanged += OnRunningChanged;
+        try { controls.SelectInstrument(selection); }
+        finally
+        {
+            GameEventBus.OnContextVersionChanged -= OnContextChanged;
+            GameEventBus.OnSessionRunningChanged -= OnRunningChanged;
+        }
+        Assert.That(stopNotifications, Is.EqualTo(1));
     }
 
     private static Texture2D CreateMarkerFrame()
@@ -188,15 +256,20 @@ public sealed class JangguPlacementTests
         {
             string head = side == 0 ? "A" : "B";
             var surface = model.transform.Find($"Head_{head}_Inner Strike Surface");
-            var sample = new MalletState { ContextVersion = runningVersion, MalletId = side,
-                Confidence = 1, TimestampMs = 100, Position = surface.position + surface.forward * .04f };
-            GameEventBus.OnMalletsTracked.Invoke(sample, default);
-            sample.TimestampMs += 20;
-            sample.Position -= surface.forward * .08f;
-            GameEventBus.OnMalletsTracked.Invoke(sample, default);
+            SendMalletCrossing(surface, runningVersion, side);
             Assert.That(struck, Is.EqualTo(side == 0 ? "janggu_head_a_inner" : "janggu_head_b_inner"));
         }
         return runningVersion;
+    }
+
+    private static void SendMalletCrossing(Transform surface, long version, byte side)
+    {
+        var sample = new MalletState { ContextVersion = version, MalletId = side,
+            Confidence = 1, TimestampMs = 100, Position = surface.position + surface.forward * .04f };
+        GameEventBus.OnMalletsTracked.Invoke(sample, default);
+        sample.TimestampMs += 20;
+        sample.Position -= surface.forward * .08f;
+        GameEventBus.OnMalletsTracked.Invoke(sample, default);
     }
 
     [UnityTest]

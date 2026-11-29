@@ -16,7 +16,7 @@ public sealed class LiveJangguSession : MonoBehaviour
         if (controls != null) return;
         placement = axes;
         controls = state;
-        Subscribe();
+        if (isActiveAndEnabled) Subscribe();
     }
 
     private void OnEnable()
@@ -30,6 +30,7 @@ public sealed class LiveJangguSession : MonoBehaviour
         controls.InstrumentChanged += InstrumentChanged;
         placement.PlacementLost += Stop;
         GameEventBus.OnTrackingContextReady += TrackingApplied;
+        placement.SelectInstrument(controls.Instrument);
     }
 
     private void OnDisable()
@@ -44,7 +45,11 @@ public sealed class LiveJangguSession : MonoBehaviour
         GameEventBus.OnTrackingContextReady -= TrackingApplied;
     }
 
-    private void InstrumentChanged(ScreenInstrument instrument) => Stop();
+    private void InstrumentChanged(ScreenInstrument instrument)
+    {
+        Stop();
+        placement.SelectInstrument(instrument);
+    }
 
     private void TrackingApplied(long appliedVersion, bool ready)
     {
@@ -88,13 +93,14 @@ public sealed class LiveJangguSession : MonoBehaviour
     private void Stop()
     {
         if (version == 0) return;
+        version = 0;
+        trackingReady = false;
         idleVersion = GameEventBus.ContextVersion + 1;
         GameEventBus.BeginContext(idleVersion);
         hits?.Dispose();
         hits = null;
         surfaces?.Dispose();
         surfaces = null;
-        version = 0;
         GameEventBus.PublishSessionRunningChanged(false);
         controls.ReportRunning(false);
     }

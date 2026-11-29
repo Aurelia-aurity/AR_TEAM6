@@ -14,7 +14,6 @@ public sealed class CameraFramePresenter : MonoBehaviour
     [SerializeField] private GameObject markerBukInstrument;
     [SerializeField] private JangguSoundProfile liveSound;
     private LiveMarkerAxes markerAxes;
-    private ScreenControlState markerControls;
 
     private CameraDisplayView display;
     private string activeCameraId;
@@ -36,10 +35,7 @@ public sealed class CameraFramePresenter : MonoBehaviour
             {
                 bar.BindPlacement(markerAxes);
                 var session = GetComponent<LiveJangguSession>() ?? gameObject.AddComponent<LiveJangguSession>();
-                markerControls = bar.State;
-                session.Bind(markerAxes, markerControls);
-                markerControls.InstrumentChanged += markerAxes.SelectInstrument;
-                markerAxes.SelectInstrument(markerControls.Instrument);
+                session.Bind(markerAxes, bar.State);
                 if (liveSound != null && !GetComponent<InstrumentAudioController>())
                     gameObject.AddComponent<InstrumentAudioController>().SetJangguProfile(liveSound);
             }
@@ -65,11 +61,6 @@ public sealed class CameraFramePresenter : MonoBehaviour
     {
         GameEventBus.OnCameraInputStateChanged -= OnInputStateChanged;
         GameEventBus.OnCameraFrameReceived -= OnFrameReceived;
-        if (markerControls != null)
-        {
-            markerControls.InstrumentChanged -= markerAxes.SelectInstrument;
-            markerControls = null;
-        }
         hasState = false;
         if (display != null)
             display.ShowWaiting();

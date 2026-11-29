@@ -37,14 +37,13 @@ public sealed class MarkerInstrumentImage : MaskableGraphic
         return overlay;
     }
 
-    internal bool SetPrefab(GameObject value)
+    internal void SetPrefab(GameObject value)
     {
-        if (prefab == value) return false;
+        if (prefab == value) return;
         Present(null);
         if (model != null) Destroy(model);
         model = null;
         prefab = value;
-        return true;
     }
 
     internal void Present(LiveMarkerAxes.Observation pose)

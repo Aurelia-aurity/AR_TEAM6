@@ -16,6 +16,7 @@ public sealed class LiveMarkerAxes : MaskableGraphic
     private Task<Observation> pending;
     private MarkerInstrumentImage instrument;
     private GameObject jangguPrefab, bukPrefab;
+    private ScreenInstrument selectedInstrument = ScreenInstrument.Janggu;
     internal sealed class Observation
     {
         public readonly Vector2[] Points = new Vector2[4];
@@ -71,14 +72,15 @@ public sealed class LiveMarkerAxes : MaskableGraphic
 
     internal void SelectInstrument(ScreenInstrument selection)
     {
-        if (instrument == null) return;
-        GameObject prefab = selection switch
+        if (instrument == null || selectedInstrument == selection) return;
+        Invalidate();
+        selectedInstrument = selection;
+        instrument.SetPrefab(selection switch
         {
             ScreenInstrument.Janggu => jangguPrefab,
             ScreenInstrument.Buk => bukPrefab,
             _ => null
-        };
-        if (instrument.SetPrefab(prefab)) Invalidate();
+        });
     }
 
     public void Submit(CameraFrameData frame, string device)
