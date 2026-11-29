@@ -37,15 +37,26 @@ public sealed class MarkerInstrumentImage : MaskableGraphic
         return overlay;
     }
 
+    internal bool SetPrefab(GameObject value)
+    {
+        if (prefab == value) return false;
+        Present(null);
+        if (model != null) Destroy(model);
+        model = null;
+        prefab = value;
+        return true;
+    }
+
     internal void Present(LiveMarkerAxes.Observation pose)
     {
-        if (pose == null)
+        if (pose == null || prefab == null)
         {
             if (model != null) model.SetActive(false);
             enabled = false;
             return;
         }
-        if (model == null) InitializeModel(pose);
+        if (model == null && !InitializeModel()) return;
+        if (target == null) InitializeProjection(pose);
         Vector3 up = pose.TableNormal.normalized;
         Vector3 right = pose.HeadDirection * headAxisSign;
         Quaternion rotation = Quaternion.LookRotation(Vector3.Cross(right, up), up);
@@ -57,21 +68,32 @@ public sealed class MarkerInstrumentImage : MaskableGraphic
         enabled = true;
     }
 
-    private void InitializeModel(LiveMarkerAxes.Observation pose)
+    private bool InitializeModel()
     {
         model = Instantiate(prefab, Vector3.zero, Quaternion.identity);
         foreach (var child in model.GetComponentsInChildren<Transform>(true))
             child.gameObject.layer = ModelLayer;
         var meshes = model.GetComponentsInChildren<MeshRenderer>();
+        var headA = Array.Find(meshes, r => r.name == "Head_A_Inner");
+        var headB = Array.Find(meshes, r => r.name == "Head_B_Inner");
+        if (headA == null || headB == null)
+        {
+            Debug.LogWarning($"{prefab.name} requires both inner drum head meshes for marker placement.", this);
+            SetPrefab(null);
+            return false;
+        }
+
         Bounds bounds = meshes[0].bounds;
         foreach (var mesh in meshes) bounds.Encapsulate(mesh.bounds);
         baseCenter = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
-        var headA = Array.Find(meshes, r => r.name == "Head_A_Inner");
-        var headB = Array.Find(meshes, r => r.name == "Head_B_Inner");
         localHeadCenter = model.transform.InverseTransformPoint((headA.bounds.center + headB.bounds.center) * .5f);
         headAxisSign = Mathf.Sign(headA.bounds.center.x - headB.bounds.center.x);
         model.transform.SetParent(projection.transform, false);
+        return true;
+    }
 
+    private void InitializeProjection(LiveMarkerAxes.Observation pose)
+    {
         intrinsics = pose.Intrinsics; // fx, fy, cx, cy in top-left-origin source pixels.
         distortion = pose.Distortion;
         target = new RenderTexture(Width, Height, 24, RenderTextureFormat.ARGB32);

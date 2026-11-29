@@ -782,6 +782,7 @@ MonoBehaviour:
   cameraId: primary
   showMarkerAxes: 1
   markerInstrument: {fileID: 5796895241045798614, guid: 190c97932c408454f9823dbf97606005, type: 3}
+  markerBukInstrument: {fileID: 2177081881113483414, guid: bb7e887fa1248954180f13a02b8c9e32, type: 3}
   liveSound: {fileID: 11400000, guid: 5ac6474f567b4921acc61eab7473d597, type: 2}
 --- !u!114 &1017082504
 MonoBehaviour:

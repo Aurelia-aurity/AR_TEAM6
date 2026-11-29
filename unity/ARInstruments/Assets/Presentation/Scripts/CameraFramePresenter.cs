@@ -11,8 +11,10 @@ public sealed class CameraFramePresenter : MonoBehaviour
     private string cameraId = "primary";
     [SerializeField] private bool showMarkerAxes;
     [SerializeField] private GameObject markerInstrument;
+    [SerializeField] private GameObject markerBukInstrument;
     [SerializeField] private JangguSoundProfile liveSound;
     private LiveMarkerAxes markerAxes;
+    private ScreenControlState markerControls;
 
     private CameraDisplayView display;
     private string activeCameraId;
@@ -26,15 +28,18 @@ public sealed class CameraFramePresenter : MonoBehaviour
         display = GetComponent<CameraDisplayView>();
         if (showMarkerAxes && markerAxes == null)
             markerAxes = LiveMarkerAxes.Create(display.VideoImageRect, markerInstrument,
-                GetComponent<MalletCursorPresenter>()?.ProjectionCamera);
-        if (markerInstrument != null && markerAxes != null)
+                GetComponent<MalletCursorPresenter>()?.ProjectionCamera, markerBukInstrument);
+        if (markerAxes != null && (markerInstrument != null || markerBukInstrument != null))
         {
             var bar = GetComponent<ScreenControlBar>();
             if (bar != null)
             {
                 bar.BindPlacement(markerAxes);
                 var session = GetComponent<LiveJangguSession>() ?? gameObject.AddComponent<LiveJangguSession>();
-                session.Bind(markerAxes, bar.State);
+                markerControls = bar.State;
+                session.Bind(markerAxes, markerControls);
+                markerControls.InstrumentChanged += markerAxes.SelectInstrument;
+                markerAxes.SelectInstrument(markerControls.Instrument);
                 if (liveSound != null && !GetComponent<InstrumentAudioController>())
                     gameObject.AddComponent<InstrumentAudioController>().SetJangguProfile(liveSound);
             }
@@ -60,6 +65,11 @@ public sealed class CameraFramePresenter : MonoBehaviour
     {
         GameEventBus.OnCameraInputStateChanged -= OnInputStateChanged;
         GameEventBus.OnCameraFrameReceived -= OnFrameReceived;
+        if (markerControls != null)
+        {
+            markerControls.InstrumentChanged -= markerAxes.SelectInstrument;
+            markerControls = null;
+        }
         hasState = false;
         if (display != null)
             display.ShowWaiting();

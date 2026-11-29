@@ -15,6 +15,7 @@ public sealed class LiveMarkerAxes : MaskableGraphic
     private Process worker;
     private Task<Observation> pending;
     private MarkerInstrumentImage instrument;
+    private GameObject jangguPrefab, bukPrefab;
     internal sealed class Observation
     {
         public readonly Vector2[] Points = new Vector2[4];
@@ -51,7 +52,8 @@ public sealed class LiveMarkerAxes : MaskableGraphic
     private bool discardPending;
     private string warning;
 
-    public static LiveMarkerAxes Create(RectTransform image, GameObject prefab = null, Camera projection = null)
+    public static LiveMarkerAxes Create(RectTransform image, GameObject prefab = null, Camera projection = null,
+        GameObject bukPrefab = null)
     {
         var go = new GameObject("MarkerAxes", typeof(RectTransform), typeof(CanvasRenderer), typeof(LiveMarkerAxes));
         var axes = go.GetComponent<LiveMarkerAxes>();
@@ -60,9 +62,23 @@ public sealed class LiveMarkerAxes : MaskableGraphic
         axes.rectTransform.anchorMax = Vector2.one;
         axes.rectTransform.offsetMin = axes.rectTransform.offsetMax = Vector2.zero;
         axes.raycastTarget = false;
-        if (prefab != null && projection != null)
+        axes.jangguPrefab = prefab;
+        axes.bukPrefab = bukPrefab;
+        if ((prefab != null || bukPrefab != null) && projection != null)
             axes.instrument = MarkerInstrumentImage.Create(image, prefab, projection);
         return axes;
+    }
+
+    internal void SelectInstrument(ScreenInstrument selection)
+    {
+        if (instrument == null) return;
+        GameObject prefab = selection switch
+        {
+            ScreenInstrument.Janggu => jangguPrefab,
+            ScreenInstrument.Buk => bukPrefab,
+            _ => null
+        };
+        if (instrument.SetPrefab(prefab)) Invalidate();
     }
 
     public void Submit(CameraFrameData frame, string device)

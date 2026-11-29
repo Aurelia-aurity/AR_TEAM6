@@ -11,6 +11,7 @@ using UnityEngine.UI;
 public sealed class JangguPlacementTests
 {
     private const string ScenePath = "Assets/Presentation/Scenes/JangguPlacementPreview.unity";
+    private const string LiveScenePath = "Assets/Presentation/Scenes/JangguPlacementLive.unity";
     private const string PrefabPath = "Assets/Presentation/Prefabs/Janggu.prefab";
 
     [UnityTest]
@@ -18,20 +19,13 @@ public sealed class JangguPlacementTests
     {
         if (!File.Exists("Library/MarkerPython/Scripts/python.exe"))
             Assert.Ignore("Requires the Windows Editor marker worker environment.");
-        EditorSceneManager.OpenScene("Assets/Presentation/Scenes/JangguPlacementLive.unity");
+        EditorSceneManager.OpenScene(LiveScenePath);
         GameObject.Find("PrimaryCameraInput").SetActive(false);
         yield return new EnterPlayMode();
         var state = new CameraInputStateData { CameraId = "primary", DeviceName = "DroidCam Video",
             SessionId = System.Guid.NewGuid(), State = CameraInputState.Streaming, ChangedAtMs = 1 };
         GameEventBus.PublishCameraInputState(state);
-        var texture = new Texture2D(1280, 720, TextureFormat.RGBA32, false);
-        var pixels = Enumerable.Repeat((Color32)Color.white, 1280 * 720).ToArray();
-        string[] cells = { "000000", "010110", "001010", "000110", "000100", "000000" };
-        for (int y = 0; y < 72; y++)
-            for (int x = 0; x < 72; x++)
-                if (cells[y / 12][x / 12] == '0') pixels[(719 - 300 - y) * 1280 + 600 + x] = Color.black;
-        texture.SetPixels32(pixels);
-        texture.Apply();
+        var texture = CreateMarkerFrame();
         var axes = Object.FindFirstObjectByType<LiveMarkerAxes>(FindObjectsInactive.Include);
         Assert.That(axes, Is.Not.Null);
         double deadline = Time.realtimeSinceStartupAsDouble + 12;
@@ -52,11 +46,7 @@ public sealed class JangguPlacementTests
         Assert.That(instrument.isActiveAndEnabled, Is.True);
         AssertVisibleModelOnTransparentBackground((RenderTexture)instrument.mainTexture);
         var model = GameObject.Find("Janggu(Clone)");
-        var heads = model.GetComponentsInChildren<MeshRenderer>();
-        Vector3 a = heads.Single(r => r.name == "Head_A_Inner").bounds.center;
-        Vector3 b = heads.Single(r => r.name == "Head_B_Inner").bounds.center;
-        Assert.That(Vector3.Dot((a - b).normalized, Vector3.up), Is.GreaterThan(.9f));
-        Assert.That(heads.Max(r => r.bounds.max.z), Is.EqualTo(.096f * 917f / 72).Within(.06f));
+        AssertModelAligned(model);
         var confirm = GameObject.Find("ConfirmPlacement").GetComponent<Button>();
         // GPU readback above may outlast the observation. Wait for a fresh preview.
         deadline = Time.realtimeSinceStartupAsDouble + 12;
@@ -71,7 +61,7 @@ public sealed class JangguPlacementTests
         Assert.That(axes.PlacementConfirmed, Is.True);
         var position = model.transform.position;
         var rotation = model.transform.rotation;
-        texture.SetPixels32(Enumerable.Repeat((Color32)Color.white, pixels.Length).ToArray());
+        texture.SetPixels32(Enumerable.Repeat((Color32)Color.white, texture.width * texture.height).ToArray());
         texture.Apply();
         GameEventBus.PublishCameraFrame(new CameraFrameData { CameraId = state.CameraId,
             SessionId = state.SessionId, FrameSequence = ++seq, ReceivedAtMs = 1 + seq, Texture = texture });
@@ -92,6 +82,86 @@ public sealed class JangguPlacementTests
         Assert.That(instrument.isActiveAndEnabled, Is.False);
         Object.Destroy(texture);
         yield return new ExitPlayMode();
+    }
+
+    [UnityTest]
+    public IEnumerator LiveInstrumentSelectionReplacesModelOnTheMarker()
+    {
+        if (!File.Exists("Library/MarkerPython/Scripts/python.exe"))
+            Assert.Ignore("Requires the Windows Editor marker worker environment.");
+        EditorSceneManager.OpenScene(LiveScenePath);
+        GameObject.Find("PrimaryCameraInput").SetActive(false);
+        yield return new EnterPlayMode();
+
+        var controls = Object.FindFirstObjectByType<ScreenControlBar>().State;
+        var axes = Object.FindFirstObjectByType<LiveMarkerAxes>(FindObjectsInactive.Include);
+        var overlay = Object.FindFirstObjectByType<MarkerInstrumentImage>(FindObjectsInactive.Include);
+        Assert.That(overlay, Is.Not.Null);
+        var state = new CameraInputStateData { CameraId = "primary", DeviceName = "DroidCam Video",
+            SessionId = System.Guid.NewGuid(), State = CameraInputState.Streaming, ChangedAtMs = 1 };
+        GameEventBus.PublishCameraInputState(state);
+        var texture = CreateMarkerFrame();
+        long sequence = 0;
+        GameObject previous = null;
+        RenderTexture projectionTexture = null;
+        foreach (var (selection, cloneName) in new[] { (ScreenInstrument.Janggu, "Janggu(Clone)"),
+            (ScreenInstrument.Buk, "Buk(Clone)"), (ScreenInstrument.Janggu, "Janggu(Clone)") })
+        {
+            controls.SelectInstrument(selection);
+            if (previous != null)
+            {
+                Assert.That(previous.activeSelf, Is.False);
+                Assert.That(overlay.enabled, Is.False);
+                Assert.That(axes.PlacementConfirmed, Is.False);
+            }
+
+            double deadline = Time.realtimeSinceStartupAsDouble + 12;
+            while (!axes.CanConfirm && Time.realtimeSinceStartupAsDouble < deadline)
+            {
+                GameEventBus.PublishCameraFrame(new CameraFrameData { CameraId = state.CameraId,
+                    SessionId = state.SessionId, FrameSequence = ++sequence, ReceivedAtMs = 1 + sequence, Texture = texture });
+                yield return null;
+            }
+
+            Assert.That(axes.CanConfirm, Is.True, cloneName);
+            var model = GameObject.Find(cloneName);
+            Assert.That(model, Is.Not.Null);
+            Assert.That(previous == null, Is.True, "The previous model must be destroyed.");
+            Assert.That(model.transform.parent.childCount, Is.EqualTo(1));
+            AssertModelAligned(model);
+
+            axes.TogglePlacement();
+            Assert.That(axes.PlacementConfirmed, Is.True);
+            if (projectionTexture == null) projectionTexture = (RenderTexture)overlay.mainTexture;
+            Assert.That(overlay.mainTexture, Is.SameAs(projectionTexture));
+            AssertVisibleModelOnTransparentBackground(projectionTexture);
+            previous = model;
+        }
+
+        Object.Destroy(texture);
+        yield return new ExitPlayMode();
+    }
+
+    private static Texture2D CreateMarkerFrame()
+    {
+        var texture = new Texture2D(1280, 720, TextureFormat.RGBA32, false);
+        var pixels = Enumerable.Repeat((Color32)Color.white, 1280 * 720).ToArray();
+        string[] cells = { "000000", "010110", "001010", "000110", "000100", "000000" };
+        for (int y = 0; y < 72; y++)
+            for (int x = 0; x < 72; x++)
+                if (cells[y / 12][x / 12] == '0') pixels[(719 - 300 - y) * 1280 + 600 + x] = Color.black;
+        texture.SetPixels32(pixels);
+        texture.Apply();
+        return texture;
+    }
+
+    private static void AssertModelAligned(GameObject model)
+    {
+        var meshes = model.GetComponentsInChildren<MeshRenderer>();
+        Vector3 a = meshes.Single(r => r.name == "Head_A_Inner").bounds.center;
+        Vector3 b = meshes.Single(r => r.name == "Head_B_Inner").bounds.center;
+        Assert.That(Vector3.Dot((a - b).normalized, Vector3.up), Is.GreaterThan(.9f));
+        Assert.That(meshes.Max(r => r.bounds.max.z), Is.EqualTo(.096f * 917f / 72).Within(.06f));
     }
 
     private static long VerifyLiveRun(ScreenControlState controls, GameObject model, System.Guid sessionId)
@@ -132,7 +202,7 @@ public sealed class JangguPlacementTests
     [UnityTest]
     public IEnumerator LiveSceneWaitsForPrimaryInputWithoutPreviewSources()
     {
-        EditorSceneManager.OpenScene("Assets/Presentation/Scenes/JangguPlacementLive.unity");
+        EditorSceneManager.OpenScene(LiveScenePath);
         Assert.That(Object.FindFirstObjectByType<CameraDisplayPreviewSource>(), Is.Null);
         Assert.That(Object.FindFirstObjectByType<MalletCursorPreviewSource>(), Is.Null);
         var input = GameObject.Find("PrimaryCameraInput");
