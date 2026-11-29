@@ -11,9 +11,12 @@ public sealed class MarkerInstrumentImage : MaskableGraphic
     private RenderTexture target;
     private Vector3 baseCenter;
     private Vector3 localHeadCenter;
-    internal PlayContextSnapshot Snapshot(long version, Guid session, bool flipped) =>
-        new PlayContextSnapshot(version, session, model.transform, model.transform.TransformPoint(localHeadCenter),
+    internal PlayContextSnapshot Snapshot(long version, Guid session, bool flipped)
+    {
+        if (model == null || !model.activeInHierarchy || model.transform.parent == null) return null;
+        return new PlayContextSnapshot(version, session, model.transform, model.transform.TransformPoint(localHeadCenter),
             intrinsics, distortion, flipped);
+    }
     private float headAxisSign;
     private Vector4 intrinsics;
     private float[] distortion;

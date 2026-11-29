@@ -63,23 +63,36 @@ public sealed class LiveJangguSession : MonoBehaviour
             Stop();
             return;
         }
-        if (!placement.PlacementConfirmed || controls.Instrument != ScreenInstrument.Janggu)
+        ScreenInstrument selection = controls.Instrument;
+        if (!placement.PlacementConfirmed || (selection != ScreenInstrument.Janggu && selection != ScreenInstrument.Buk))
         {
-            controls.CompleteRunRequest(id, false, "장구를 선택하고 배치를 확정해 주세요.");
+            controls.CompleteRunRequest(id, false, "장구 또는 북을 선택하고 배치를 확정해 주세요.");
             return;
         }
 
-        version = GameEventBus.ContextVersion + 1;
-        GameEventBus.BeginContext(version);
-        var context = placement.Snapshot(version);
-        trackingReady = false;
-        GameEventBus.ProposePlayContext(context);
-        if (!trackingReady || !DrumStrikeSurfaces.TryCreate(context.Model,
-            new DrumHeadDefinition("Head_A_Inner", "janggu_head_a_inner"),
-            new DrumHeadDefinition("Head_B_Inner", "janggu_head_b_inner"), out surfaces))
+        var context = placement.Snapshot(GameEventBus.ContextVersion + 1);
+        if (context == null)
         {
-            controls.CompleteRunRequest(id, false, trackingReady
-                ? "장구의 양쪽 북면을 찾을 수 없습니다." : "채 추적 카메라의 연결과 보정 상태를 확인해 주세요.");
+            placement.Invalidate();
+            controls.CompleteRunRequest(id, false, "확정한 악기 모델을 찾을 수 없습니다. 배치를 다시 확정해 주세요.");
+            return;
+        }
+
+        version = context.Version;
+        trackingReady = false;
+        GameEventBus.BeginContext(version);
+        GameEventBus.ProposePlayContext(context);
+        if (version != context.Version) return;
+
+        string regionPrefix = selection == ScreenInstrument.Buk ? "buk" : "janggu";
+        if (!trackingReady || !DrumStrikeSurfaces.TryCreate(context.Model,
+            new DrumHeadDefinition("Head_A_Inner", $"{regionPrefix}_head_a_inner"),
+            new DrumHeadDefinition("Head_B_Inner", $"{regionPrefix}_head_b_inner"), out surfaces))
+        {
+            string error = trackingReady ? "선택한 악기의 양쪽 안쪽 타격면을 찾을 수 없습니다."
+                : "채 추적 카메라의 연결과 보정 상태를 확인해 주세요.";
+            ReleasePlayContext();
+            controls.CompleteRunRequest(id, false, error);
             return;
         }
         hits = new InstrumentHitRuntime(surfaces.Pads);
@@ -93,6 +106,13 @@ public sealed class LiveJangguSession : MonoBehaviour
     private void Stop()
     {
         if (version == 0) return;
+        ReleasePlayContext();
+        GameEventBus.PublishSessionRunningChanged(false);
+        controls.ReportRunning(false);
+    }
+
+    private void ReleasePlayContext()
+    {
         version = 0;
         trackingReady = false;
         idleVersion = GameEventBus.ContextVersion + 1;
@@ -101,7 +121,5 @@ public sealed class LiveJangguSession : MonoBehaviour
         hits = null;
         surfaces?.Dispose();
         surfaces = null;
-        GameEventBus.PublishSessionRunningChanged(false);
-        controls.ReportRunning(false);
     }
 }

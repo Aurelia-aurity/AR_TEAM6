@@ -99,7 +99,9 @@ public sealed class JangguPlacementTests
         var overlay = Object.FindFirstObjectByType<MarkerInstrumentImage>(FindObjectsInactive.Include);
         Assert.That(overlay, Is.Not.Null);
         var receivedHits = new List<HitEvent>();
+        var proposedContexts = new List<PlayContextSnapshot>();
         GameEventBus.OnValidHit += receivedHits.Add;
+        GameEventBus.OnPlayContextProposed += proposedContexts.Add;
         GameEventBus.OnPlayContextProposed += context => GameEventBus.ReportTrackingContext(context.Version, true);
         var state = new CameraInputStateData { CameraId = "primary", DeviceName = "DroidCam Video",
             SessionId = System.Guid.NewGuid(), State = CameraInputState.Streaming, ChangedAtMs = 1 };
@@ -109,8 +111,8 @@ public sealed class JangguPlacementTests
         long stoppedVersion = 0;
         GameObject previous = null;
         RenderTexture projectionTexture = null;
-        foreach (var (selection, cloneName) in new[] { (ScreenInstrument.Janggu, "Janggu(Clone)"),
-            (ScreenInstrument.Buk, "Buk(Clone)"), (ScreenInstrument.Janggu, "Janggu(Clone)") })
+        foreach (var (selection, cloneName, regionPrefix) in new[] { (ScreenInstrument.Janggu, "Janggu(Clone)", "janggu"),
+            (ScreenInstrument.Buk, "Buk(Clone)", "buk"), (ScreenInstrument.Janggu, "Janggu(Clone)", "janggu") })
         {
             if (controls.IsRunning)
             {
@@ -142,13 +144,10 @@ public sealed class JangguPlacementTests
             Assert.That(model.transform.parent.childCount, Is.EqualTo(1));
             AssertModelAligned(model);
 
-            if (selection == ScreenInstrument.Janggu)
-            {
-                long versionBeforeConfirming = GameEventBus.ContextVersion;
-                controls.ToggleRun();
-                Assert.That(controls.IsRunning, Is.False);
-                Assert.That(GameEventBus.ContextVersion, Is.EqualTo(versionBeforeConfirming));
-            }
+            long versionBeforeConfirming = GameEventBus.ContextVersion;
+            controls.ToggleRun();
+            Assert.That(controls.IsRunning, Is.False);
+            Assert.That(GameEventBus.ContextVersion, Is.EqualTo(versionBeforeConfirming));
             axes.TogglePlacement();
             Assert.That(axes.PlacementConfirmed, Is.True);
             Assert.That(controls.IsRunning, Is.False);
@@ -156,25 +155,57 @@ public sealed class JangguPlacementTests
             Assert.That(overlay.mainTexture, Is.SameAs(projectionTexture));
             AssertVisibleModelOnTransparentBackground(projectionTexture);
 
-            if (selection == ScreenInstrument.Janggu)
+            if (selection == ScreenInstrument.Buk)
             {
+                var head = model.GetComponentsInChildren<MeshFilter>().Single(mesh => mesh.name == "Head_B_Inner");
+                Mesh mesh = head.sharedMesh;
+                head.sharedMesh = null;
                 controls.ToggleRun();
-                Assert.That(controls.IsRunning, Is.True);
-                long currentVersion = GameEventBus.ContextVersion;
-                controls.SelectInstrument(selection);
-                Assert.That(controls.IsRunning && axes.PlacementConfirmed, Is.True);
-                Assert.That(GameEventBus.IsActiveContext(currentVersion), Is.True);
+                Assert.That(controls.Message, Does.Contain("안쪽 타격면"));
+                AssertFailedRunReleasedContext(controls, proposedContexts.Last().Version);
+                Assert.That(axes.PlacementConfirmed, Is.True);
+                Assert.That(model.transform.Find("Head_A_Inner Strike Surface"), Is.Null);
+                head.sharedMesh = mesh;
+            }
+
+            controls.ToggleRun();
+            Assert.That(controls.IsRunning, Is.True);
+            var context = proposedContexts.Last();
+            Assert.That(context.Model, Is.SameAs(model.transform));
+            Assert.That(context.Session, Is.EqualTo(state.SessionId));
+            var heads = model.GetComponentsInChildren<MeshRenderer>();
+            Vector3 a = heads.Single(mesh => mesh.name == "Head_A_Inner").bounds.center;
+            Vector3 b = heads.Single(mesh => mesh.name == "Head_B_Inner").bounds.center;
+            Assert.That(context.StrikePlane.GetDistanceToPoint((a + b) * .5f), Is.EqualTo(0).Within(.001f));
+
+            controls.SelectInstrument(selection);
+            Assert.That(controls.IsRunning && axes.PlacementConfirmed, Is.True);
+            Assert.That(GameEventBus.IsActiveContext(context.Version), Is.True);
+            receivedHits.Clear();
+            for (byte side = 0; side < 2; side++)
+            {
+                string head = side == 0 ? "A" : "B";
+                var surface = model.transform.Find($"Head_{head}_Inner Strike Surface");
+                Assert.That(surface, Is.Not.Null);
                 if (stoppedVersion > 0)
                 {
-                    var surface = model.transform.Find("Head_A_Inner Strike Surface");
-                    SendMalletCrossing(surface, stoppedVersion, 0);
-                    Assert.That(receivedHits, Is.Empty);
-                    SendMalletCrossing(surface, currentVersion, 0);
-                    Assert.That(receivedHits.Single().InstrumentId, Is.EqualTo("janggu_head_a_inner"));
+                    SendMalletCrossing(surface, stoppedVersion, side);
+                    Assert.That(receivedHits.Count, Is.EqualTo(side));
                 }
+                SendMalletCrossing(surface, context.Version, side);
+                Assert.That(receivedHits.Count, Is.EqualTo(side + 1));
+                Assert.That(receivedHits.Last().InstrumentId,
+                    Is.EqualTo($"{regionPrefix}_head_{(side == 0 ? "a" : "b")}_inner"));
             }
             previous = model;
         }
+
+        controls.ToggleRun();
+        Assert.That(axes.PlacementConfirmed, Is.True);
+        previous.SetActive(false);
+        controls.ToggleRun();
+        Assert.That(controls.Message, Does.Contain("악기 모델"));
+        Assert.That(controls.IsRunning || controls.IsPending || axes.PlacementConfirmed, Is.False);
 
         Object.Destroy(texture);
         yield return new ExitPlayMode();
@@ -234,8 +265,12 @@ public sealed class JangguPlacementTests
 
     private static long VerifyLiveRun(ScreenControlState controls, GameObject model, System.Guid sessionId)
     {
-        controls.ToggleRun();
-        Assert.That(controls.IsRunning, Is.False, "A disconnected tracker cannot start play.");
+        var attempts = new List<PlayContextSnapshot>();
+        GameEventBus.OnPlayContextProposed += attempts.Add;
+        try { controls.ToggleRun(); }
+        finally { GameEventBus.OnPlayContextProposed -= attempts.Add; }
+        Assert.That(controls.Message, Does.Contain("채 추적 카메라"));
+        AssertFailedRunReleasedContext(controls, attempts.Single().Version);
         GameEventBus.OnPlayContextProposed += context =>
         {
             Assert.That(context.Model, Is.EqualTo(model.transform));
@@ -262,6 +297,12 @@ public sealed class JangguPlacementTests
         return runningVersion;
     }
 
+    private static void AssertFailedRunReleasedContext(ScreenControlState controls, long attemptedVersion)
+    {
+        Assert.That(controls.IsRunning || controls.IsPending || GameEventBus.IsContextActive, Is.False);
+        Assert.That(GameEventBus.ContextVersion, Is.GreaterThan(attemptedVersion));
+    }
+
     private static void SendMalletCrossing(Transform surface, long version, byte side)
     {
         var sample = new MalletState { ContextVersion = version, MalletId = side,
@@ -269,6 +310,9 @@ public sealed class JangguPlacementTests
         GameEventBus.OnMalletsTracked.Invoke(sample, default);
         sample.TimestampMs += 20;
         sample.Position -= surface.forward * .08f;
+        GameEventBus.OnMalletsTracked.Invoke(sample, default);
+        sample.TimestampMs += 20;
+        sample.Position += surface.forward * .08f;
         GameEventBus.OnMalletsTracked.Invoke(sample, default);
     }
 

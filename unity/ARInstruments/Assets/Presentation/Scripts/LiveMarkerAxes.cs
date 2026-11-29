@@ -25,7 +25,8 @@ public sealed class LiveMarkerAxes : MaskableGraphic
         public readonly float[] Distortion = new float[5];
     }
     internal event Action PlacementLost;
-    internal PlayContextSnapshot Snapshot(long version) => instrument.Snapshot(version, session, flipped);
+    internal PlayContextSnapshot Snapshot(long version) => instrument != null && instrument.isActiveAndEnabled
+        ? instrument.Snapshot(version, session, flipped) : null;
     public bool PlacementConfirmed { get; private set; }
     public bool CanConfirm => instrument != null && instrument.isActiveAndEnabled
         && points != null && Time.realtimeSinceStartupAsDouble < visibleUntil;
