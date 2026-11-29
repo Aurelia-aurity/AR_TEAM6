@@ -26,6 +26,8 @@ public sealed class CameraFramePresenter : MonoBehaviour
         if (showMarkerAxes && markerAxes == null)
             markerAxes = LiveMarkerAxes.Create(display.VideoImageRect, markerInstrument,
                 GetComponent<MalletCursorPresenter>()?.ProjectionCamera);
+        if (markerInstrument != null && markerAxes != null)
+            GetComponent<ScreenControlBar>()?.BindPlacement(markerAxes);
         activeCameraId = cameraId;
         hasState = false;
         lastFrameAtMs = double.NegativeInfinity;

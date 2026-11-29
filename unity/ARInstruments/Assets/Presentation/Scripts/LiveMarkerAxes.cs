@@ -22,6 +22,24 @@ public sealed class LiveMarkerAxes : MaskableGraphic
         public Vector4 Intrinsics;
         public readonly float[] Distortion = new float[5];
     }
+    public bool PlacementConfirmed { get; private set; }
+    public bool CanConfirm => instrument != null && instrument.isActiveAndEnabled
+        && points != null && Time.realtimeSinceStartupAsDouble < visibleUntil;
+
+    public void TogglePlacement()
+    {
+        if (PlacementConfirmed)
+        {
+            Invalidate();
+            return;
+        }
+        if (!CanConfirm) return;
+        PlacementConfirmed = true;
+        points = null;
+        discardPending = true;
+        SetVerticesDirty();
+    }
+
     private Vector2[] points;
     private double requestedAt, visibleUntil;
     private bool failed;
@@ -64,7 +82,7 @@ public sealed class LiveMarkerAxes : MaskableGraphic
         }
         warning = null;
         double now = Time.realtimeSinceStartupAsDouble;
-        if (failed || pending != null || now - requestedAt < 0.1) return;
+        if (PlacementConfirmed || failed || pending != null || now - requestedAt < 0.1) return;
         try
         {
             if (worker == null) worker = StartWorker();
@@ -140,7 +158,7 @@ public sealed class LiveMarkerAxes : MaskableGraphic
                 var result = pending.GetAwaiter().GetResult();
                 if (discardPending || now >= requestedAt + .4) result = null;
                 points = result?.Points;
-                if (instrument != null) instrument.Present(result);
+                if (!PlacementConfirmed && instrument != null) instrument.Present(result);
                 visibleUntil = requestedAt + .4;
                 SetVerticesDirty();
             }
@@ -157,6 +175,7 @@ public sealed class LiveMarkerAxes : MaskableGraphic
 
     public void Invalidate()
     {
+        PlacementConfirmed = false;
         discardPending = true;
         points = null;
         if (instrument != null) instrument.Present(null);

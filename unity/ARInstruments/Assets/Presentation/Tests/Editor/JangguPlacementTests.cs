@@ -57,10 +57,33 @@ public sealed class JangguPlacementTests
         Vector3 b = heads.Single(r => r.name == "Head_B_Inner").bounds.center;
         Assert.That(Vector3.Dot((a - b).normalized, Vector3.up), Is.GreaterThan(.9f));
         Assert.That(heads.Max(r => r.bounds.max.z), Is.EqualTo(.096f * 917f / 72).Within(.06f));
+        var confirm = GameObject.Find("ConfirmPlacement").GetComponent<Button>();
+        // GPU readback above may outlast the observation. Wait for a fresh preview.
+        deadline = Time.realtimeSinceStartupAsDouble + 12;
+        while (!axes.CanConfirm && Time.realtimeSinceStartupAsDouble < deadline)
+        {
+            GameEventBus.PublishCameraFrame(new CameraFrameData { CameraId = state.CameraId,
+                SessionId = state.SessionId, FrameSequence = ++seq, ReceivedAtMs = 1 + seq, Texture = texture });
+            yield return null;
+        }
+        Assert.That(axes.CanConfirm, Is.True);
+        confirm.onClick.Invoke();
+        Assert.That(axes.PlacementConfirmed, Is.True);
+        var position = model.transform.position;
+        var rotation = model.transform.rotation;
+        texture.SetPixels32(Enumerable.Repeat((Color32)Color.white, pixels.Length).ToArray());
+        texture.Apply();
+        GameEventBus.PublishCameraFrame(new CameraFrameData { CameraId = state.CameraId,
+            SessionId = state.SessionId, FrameSequence = ++seq, ReceivedAtMs = 1 + seq, Texture = texture });
+        yield return new WaitForSecondsRealtime(.6f);
+        Assert.That(instrument.isActiveAndEnabled && model.activeSelf, Is.True);
+        Assert.That(model.transform.position, Is.EqualTo(position));
+        Assert.That(model.transform.rotation, Is.EqualTo(rotation));
         state.State = CameraInputState.Stopped;
         state.ChangedAtMs = 2 + seq;
         GameEventBus.PublishCameraInputState(state);
         Assert.That(axes.isActiveAndEnabled, Is.False);
+        Assert.That(axes.PlacementConfirmed, Is.False);
         Assert.That(model.activeSelf, Is.False);
         Assert.That(instrument.isActiveAndEnabled, Is.False);
         Object.Destroy(texture);

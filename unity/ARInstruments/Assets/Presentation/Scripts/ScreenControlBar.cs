@@ -16,6 +16,19 @@ public sealed class ScreenControlBar : MonoBehaviour
     private Button runButton;
     private Text runLabel, instrumentLabel, modeLabel, messageLabel;
     private Button instrumentButton;
+    private LiveMarkerAxes placement;
+    private Button placementButton;
+    private Text placementLabel;
+
+    internal void BindPlacement(LiveMarkerAxes axes)
+    {
+        placement = axes;
+        if (placementButton != null) return;
+        placementButton = MakeButton("ConfirmPlacement", runButton.transform.parent, "배치 확정",
+            new Vector2(252, 12), new Vector2(128, 40), out placementLabel);
+        placementButton.interactable = false;
+        placementButton.onClick.AddListener(() => placement.TogglePlacement());
+    }
     private Font ownedFont;
     private float pendingSince;
     private bool wasPending;
@@ -58,6 +71,11 @@ public sealed class ScreenControlBar : MonoBehaviour
     private void Update()
     {
         // Respect display cutouts and the system navigation area.
+        if (placementButton != null)
+        {
+            placementButton.interactable = placement != null && (placement.PlacementConfirmed || placement.CanConfirm);
+            placementLabel.text = placement != null && placement.PlacementConfirmed ? "다시 배치" : "배치 확정";
+        }
         Rect safe = Screen.safeArea;
         if (Screen.width > 0 && Screen.height > 0)
         {
