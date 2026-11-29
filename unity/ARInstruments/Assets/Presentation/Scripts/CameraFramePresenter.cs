@@ -9,6 +9,8 @@ public sealed class CameraFramePresenter : MonoBehaviour
 {
     [SerializeField, Tooltip("Logical camera ID from A, not the device name. Applied on enable.")]
     private string cameraId = "primary";
+    [SerializeField] private bool showMarkerAxes;
+    private LiveMarkerAxes markerAxes;
 
     private CameraDisplayView display;
     private string activeCameraId;
@@ -20,6 +22,8 @@ public sealed class CameraFramePresenter : MonoBehaviour
     private void OnEnable()
     {
         display = GetComponent<CameraDisplayView>();
+        if (showMarkerAxes && markerAxes == null)
+            markerAxes = LiveMarkerAxes.Create(display.VideoImageRect);
         activeCameraId = cameraId;
         hasState = false;
         lastFrameAtMs = double.NegativeInfinity;
@@ -44,6 +48,11 @@ public sealed class CameraFramePresenter : MonoBehaviour
         hasState = false;
         if (display != null)
             display.ShowWaiting();
+    }
+
+    private void OnDestroy()
+    {
+        if (markerAxes != null) Destroy(markerAxes.gameObject);
     }
 
     private void OnInputStateChanged(CameraInputStateData state)
@@ -113,8 +122,9 @@ public sealed class CameraFramePresenter : MonoBehaviour
 
         lastFrameSequence = frame.FrameSequence;
         lastFrameAtMs = frame.ReceivedAtMs;
-        display.PresentFrame(frame.Texture, frame.ClockwiseRotation, frame.VerticallyMirrored,
-            string.IsNullOrEmpty(currentState.DeviceName) ? "Camera input active." : currentState.DeviceName);
+        if (display.PresentFrame(frame.Texture, frame.ClockwiseRotation, frame.VerticallyMirrored,
+            string.IsNullOrEmpty(currentState.DeviceName) ? "Camera input active." : currentState.DeviceName))
+            markerAxes?.Submit(frame, currentState.DeviceName);
     }
 
     private static bool IsValidTime(double value) =>

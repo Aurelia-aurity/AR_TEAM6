@@ -14,6 +14,49 @@ public sealed class JangguPlacementTests
     private const string PrefabPath = "Assets/Presentation/Prefabs/Janggu.prefab";
 
     [UnityTest]
+    public IEnumerator CalibratedFrameDrawsThreeAxesAndStopClearsThem()
+    {
+        if (!File.Exists("Library/MarkerPython/Scripts/python.exe"))
+            Assert.Ignore("Requires the Windows Editor marker worker environment.");
+        EditorSceneManager.OpenScene("Assets/Presentation/Scenes/JangguPlacementLive.unity");
+        GameObject.Find("PrimaryCameraInput").SetActive(false);
+        yield return new EnterPlayMode();
+        var state = new CameraInputStateData { CameraId = "primary", DeviceName = "DroidCam Video",
+            SessionId = System.Guid.NewGuid(), State = CameraInputState.Streaming, ChangedAtMs = 1 };
+        GameEventBus.PublishCameraInputState(state);
+        var texture = new Texture2D(1280, 720, TextureFormat.RGBA32, false);
+        var pixels = Enumerable.Repeat((Color32)Color.white, 1280 * 720).ToArray();
+        string[] cells = { "000000", "010110", "001010", "000110", "000100", "000000" };
+        for (int y = 0; y < 180; y++)
+            for (int x = 0; x < 180; x++)
+                if (cells[y / 30][x / 30] == '0') pixels[(719 - 200 - y) * 1280 + 400 + x] = Color.black;
+        texture.SetPixels32(pixels);
+        texture.Apply();
+        var axes = Object.FindFirstObjectByType<LiveMarkerAxes>(FindObjectsInactive.Include);
+        Assert.That(axes, Is.Not.Null);
+        double deadline = Time.realtimeSinceStartupAsDouble + 12;
+        Mesh mesh = null;
+        long seq = 0;
+        while (Time.realtimeSinceStartupAsDouble < deadline)
+        {
+            GameEventBus.PublishCameraFrame(new CameraFrameData { CameraId = state.CameraId,
+                SessionId = state.SessionId, FrameSequence = ++seq, ReceivedAtMs = 1 + seq, Texture = texture });
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+            mesh = axes.canvasRenderer.GetMesh();
+            if (mesh != null && mesh.vertexCount == 12) break;
+        }
+        Assert.That(mesh, Is.Not.Null);
+        Assert.That(mesh.vertexCount, Is.EqualTo(12));
+        state.State = CameraInputState.Stopped;
+        state.ChangedAtMs = 2 + seq;
+        GameEventBus.PublishCameraInputState(state);
+        Assert.That(axes.isActiveAndEnabled, Is.False);
+        Object.Destroy(texture);
+        yield return new ExitPlayMode();
+    }
+
+    [UnityTest]
     public IEnumerator LiveSceneWaitsForPrimaryInputWithoutPreviewSources()
     {
         EditorSceneManager.OpenScene("Assets/Presentation/Scenes/JangguPlacementLive.unity");

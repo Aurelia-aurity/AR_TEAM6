@@ -1,5 +1,18 @@
 # 장구 고정 마커 인쇄와 휴대폰 보정
 
+## 실시간 좌표축 확인 (Windows Unity Editor)
+
+`JangguPlacementLive`를 열고 Play를 누른다. `PrimaryCameraInput`의 Camera Device Name을 `DroidCam Video`로 맞추고 기존 보정 촬영과 같은 렌즈·줌·1280 × 720 입력으로 96 mm 마커(ID 0)를 비춘다. 마커 중앙에서 빨강은 인쇄물 오른쪽, 초록은 A면 표기가 있는 위쪽, 파랑은 종이에서 카메라 쪽으로 나온다. 파란 축은 종이를 비스듬히 비추면 쉽게 보인다. 거울 모드에서는 영상과 선이 함께 반전된다.
+
+새 PC에서는 저장소 루트에서 다음 명령을 한 번 실행한다. 현재 PC에는 설치되어 있다.
+
+```powershell
+python -m venv unity/ARInstruments/Library/MarkerPython
+unity/ARInstruments/Library/MarkerPython/Scripts/python.exe -m pip install opencv-python-headless==4.12.0.88
+```
+
+Unity가 받은 프레임을 최대 초당 10회 복사하여 로컬 Python 프로세스로 전달한다. 작업자는 [녹화본에서 환산한 보정 후보](droidcam-primary-1280x720.json)로 마커의 자세와 48 mm 축 끝점을 계산한다. 중앙과 가장자리의 실제 정합은 실기기에서 확인한다. 장치명·해상도 불일치나 분석기 시작 실패는 Unity Console에 표시된다. 이 구성은 Windows Editor 시연용이다.
+
 ## 지금 인쇄할 두 장
 
 | 인쇄물 | 출력 후 확인 |

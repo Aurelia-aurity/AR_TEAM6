@@ -780,6 +780,7 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier:
   cameraId: primary
+  showMarkerAxes: 1
 --- !u!114 &1017082504
 MonoBehaviour:
   m_ObjectHideFlags: 0
