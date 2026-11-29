@@ -1,6 +1,8 @@
 using NUnit.Framework;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 using UnityEditor.SceneManagement;
@@ -20,17 +22,28 @@ public sealed class ScreenControlStateTests
         Transform root = bar.transform.Find("ScreenControls/SafeArea");
         var run = root.Find("BottomBar/RunStop").GetComponent<Button>();
         var instrument = root.Find("BottomBar/Instrument").GetComponent<Button>();
+        var instrumentLabel = instrument.GetComponentInChildren<Text>();
         var mode = root.Find("BottomBar/Mode").GetComponent<Button>();
         GameObject popup = root.Find("InstrumentPopup").gameObject;
+        GameObject notice = root.Find("InstrumentDevelopmentNotice").gameObject;
+        var noticeMessage = notice.transform.Find("Panel/Message").GetComponent<Text>();
+        var confirm = notice.transform.Find("Panel/Confirm").GetComponent<Button>();
+        var instrumentChanges = new List<ScreenInstrument>();
+        bar.State.InstrumentChanged += instrumentChanges.Add;
         Assert.IsFalse(popup.activeSelf);
-        instrument.onClick.Invoke();
+        Assert.IsFalse(notice.activeSelf);
+        Assert.AreEqual("장구  ▴", instrumentLabel.text);
+        yield return Click(instrument);
         Assert.IsTrue(popup.activeSelf);
         RectTransform options = (RectTransform)popup.transform.Find("Options");
         Assert.Greater(options.anchoredPosition.y, 64);
         string[] names = { "장구", "북", "징", "꽹과리" };
         for (int i = 0; i < names.Length; i++) Assert.AreEqual(names[i], options.GetChild(i).name);
-        options.GetChild(3).GetComponent<Button>().onClick.Invoke();
-        Assert.AreEqual(ScreenInstrument.Kkwaenggwari, bar.State.Instrument);
+        var bukOption = options.Find("북").GetComponent<Button>();
+        yield return Click(bukOption);
+        Assert.AreEqual(ScreenInstrument.Buk, bar.State.Instrument);
+        Assert.AreEqual("북  ▴", instrumentLabel.text);
+        Assert.AreEqual(1, instrumentChanges.Count);
         Assert.IsFalse(popup.activeSelf);
         mode.onClick.Invoke();
         Assert.AreEqual(ScreenMode.Administrator, bar.State.Mode);
@@ -42,7 +55,62 @@ public sealed class ScreenControlStateTests
         bar.State.CompleteRunRequest(receivedRequestId, true);
         Assert.AreEqual("정지", run.GetComponentInChildren<Text>().text);
         Assert.IsTrue(run.interactable);
+
+        yield return Click(instrument);
+        yield return Click(bukOption);
+        Assert.IsFalse(popup.activeSelf);
+        Assert.IsFalse(notice.activeSelf);
+        Assert.IsTrue(bar.State.IsRunning);
+        Assert.AreEqual(1, instrumentChanges.Count);
+
+        Assert.AreEqual("확인", confirm.GetComponentInChildren<Text>(true).text);
+        foreach (var (name, message) in new[] { ("징", "징은 개발 중입니다"), ("꽹과리", "꽹과리는 개발 중입니다") })
+        {
+            yield return Click(instrument);
+            yield return Click(options.Find(name).GetComponent<Button>());
+            Assert.IsFalse(popup.activeSelf);
+            Assert.IsTrue(notice.activeSelf);
+            Assert.AreEqual(message, noticeMessage.text);
+            Assert.AreEqual(ScreenInstrument.Buk, bar.State.Instrument);
+            Assert.AreEqual("북  ▴", instrumentLabel.text);
+            Assert.AreEqual(1, instrumentChanges.Count);
+            Assert.IsTrue(bar.State.IsRunning);
+            yield return Click(confirm);
+            Assert.IsFalse(notice.activeSelf);
+            Assert.AreEqual(instrument.gameObject, EventSystem.current.currentSelectedGameObject);
+            Assert.IsTrue(bar.State.IsRunning);
+        }
+
+        yield return Click(instrument);
+        yield return Click(options.Find("장구").GetComponent<Button>());
+        Assert.IsFalse(popup.activeSelf);
+        Assert.AreEqual(ScreenInstrument.Janggu, bar.State.Instrument);
+        Assert.AreEqual("장구  ▴", instrumentLabel.text);
+        CollectionAssert.AreEqual(new[] { ScreenInstrument.Buk, ScreenInstrument.Janggu }, instrumentChanges);
         yield return new ExitPlayMode();
+    }
+
+    private static IEnumerator Click(Button button)
+    {
+        // The canvas may batch newly shown graphics after the next test update.
+        double deadline = Time.realtimeSinceStartupAsDouble + 2;
+        while (button.image.depth < 0 && Time.realtimeSinceStartupAsDouble < deadline)
+            yield return null;
+        Assert.That(button.image.depth, Is.GreaterThanOrEqualTo(0), $"{button.name} must be rendered before clicking");
+
+        var rect = (RectTransform)button.transform;
+        Camera eventCamera = button.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var pointer = new PointerEventData(EventSystem.current)
+        {
+            position = RectTransformUtility.WorldToScreenPoint(eventCamera, rect.TransformPoint(rect.rect.center)),
+            button = PointerEventData.InputButton.Left
+        };
+        var hits = new List<RaycastResult>();
+        EventSystem.current.RaycastAll(pointer, hits);
+        Assert.That(hits, Is.Not.Empty, $"{button.name} at {pointer.position}, screen {Screen.width}×{Screen.height}");
+        GameObject target = ExecuteEvents.GetEventHandler<IPointerClickHandler>(hits[0].gameObject);
+        Assert.AreEqual(button.gameObject, target, button.name);
+        ExecuteEvents.Execute(target, pointer, ExecuteEvents.pointerClickHandler);
     }
 
     [Test]

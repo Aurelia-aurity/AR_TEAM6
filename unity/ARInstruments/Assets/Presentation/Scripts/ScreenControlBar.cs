@@ -13,6 +13,9 @@ public sealed class ScreenControlBar : MonoBehaviour
     private static readonly string[] Instruments = { "장구", "북", "징", "꽹과리" };
     private RectTransform root;
     private GameObject menu;
+    private GameObject developmentNotice;
+    private Text developmentNoticeLabel;
+    private Button developmentNoticeConfirm;
     private Button runButton;
     private Text runLabel, instrumentLabel, modeLabel, messageLabel;
     private Button instrumentButton;
@@ -59,6 +62,7 @@ public sealed class ScreenControlBar : MonoBehaviour
         State.CancelPending("화면이 닫혀 요청 대기를 종료했습니다.");
         State.Changed -= Refresh;
         if (menu != null) menu.SetActive(false);
+        if (developmentNotice != null) developmentNotice.SetActive(false);
         if (root != null) root.gameObject.SetActive(false);
     }
 
@@ -167,10 +171,10 @@ public sealed class ScreenControlBar : MonoBehaviour
         panel.gameObject.AddComponent<Image>().color = new Color32(25, 37, 53, 255);
         for (int i = 0; i < Instruments.Length; i++)
         {
-            int index = i;
+            ScreenInstrument instrument = (ScreenInstrument)i;
             Button option = MakeButton(Instruments[i], panel, Instruments[i],
                 new Vector2(6, 138 - i * 44), new Vector2(144, 40), out _);
-            option.onClick.AddListener(() => { State.SelectInstrument((ScreenInstrument)index); CloseMenu(); });
+            option.onClick.AddListener(() => SelectMenuInstrument(instrument));
         }
         instrumentButton.onClick.AddListener(() =>
         {
@@ -179,10 +183,60 @@ public sealed class ScreenControlBar : MonoBehaviour
                 EventSystem.current?.SetSelectedGameObject(panel.GetChild((int)State.Instrument).gameObject);
         });
         menu.SetActive(false);
+        BuildDevelopmentNotice();
         if (FindFirstObjectByType<EventSystem>() == null)
         {
             ownedEventSystem = new GameObject("ScreenControlsEventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
         }
+    }
+
+    private void BuildDevelopmentNotice()
+    {
+        RectTransform overlay = Rect("InstrumentDevelopmentNotice", root);
+        Stretch(overlay);
+        developmentNotice = overlay.gameObject;
+        overlay.gameObject.AddComponent<Image>().color = new Color32(0, 0, 0, 160);
+
+        RectTransform panel = Rect("Panel", overlay);
+        panel.sizeDelta = new Vector2(288, 120);
+        panel.gameObject.AddComponent<Image>().color = new Color32(25, 37, 53, 255);
+        RectTransform message = Rect("Message", panel);
+        Stretch(message);
+        message.offsetMin = new Vector2(12, 52);
+        message.offsetMax = new Vector2(-12, -8);
+        developmentNoticeLabel = Label(message, "", 18);
+
+        developmentNoticeConfirm = MakeButton("Confirm", panel, "확인",
+            new Vector2(100, 12), new Vector2(88, 40), out _);
+        developmentNoticeConfirm.navigation = new Navigation { mode = Navigation.Mode.None };
+        developmentNoticeConfirm.onClick.AddListener(() =>
+        {
+            developmentNotice.SetActive(false);
+            EventSystem.current?.SetSelectedGameObject(instrumentButton.gameObject);
+        });
+        developmentNotice.SetActive(false);
+    }
+
+    private void SelectMenuInstrument(ScreenInstrument instrument)
+    {
+        CloseMenu();
+        switch (instrument)
+        {
+            case ScreenInstrument.Janggu:
+            case ScreenInstrument.Buk:
+                State.SelectInstrument(instrument);
+                return;
+            case ScreenInstrument.Jing:
+                developmentNoticeLabel.text = "징은 개발 중입니다";
+                break;
+            case ScreenInstrument.Kkwaenggwari:
+                developmentNoticeLabel.text = "꽹과리는 개발 중입니다";
+                break;
+            default:
+                return;
+        }
+        developmentNotice.SetActive(true);
+        EventSystem.current?.SetSelectedGameObject(developmentNoticeConfirm.gameObject);
     }
 
     private void CloseMenu()
