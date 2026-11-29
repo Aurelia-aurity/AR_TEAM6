@@ -3,6 +3,7 @@
     "references": [
         "ARInstruments.Shared",
         "ARInstruments.Tracking",
+        "ARInstruments.Performance",
         "Unity.ugui",
         "Unity.InputSystem"
     ],

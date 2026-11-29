@@ -11,6 +11,7 @@ public sealed class CameraFramePresenter : MonoBehaviour
     private string cameraId = "primary";
     [SerializeField] private bool showMarkerAxes;
     [SerializeField] private GameObject markerInstrument;
+    [SerializeField] private JangguSoundProfile liveSound;
     private LiveMarkerAxes markerAxes;
 
     private CameraDisplayView display;
@@ -27,7 +28,17 @@ public sealed class CameraFramePresenter : MonoBehaviour
             markerAxes = LiveMarkerAxes.Create(display.VideoImageRect, markerInstrument,
                 GetComponent<MalletCursorPresenter>()?.ProjectionCamera);
         if (markerInstrument != null && markerAxes != null)
-            GetComponent<ScreenControlBar>()?.BindPlacement(markerAxes);
+        {
+            var bar = GetComponent<ScreenControlBar>();
+            if (bar != null)
+            {
+                bar.BindPlacement(markerAxes);
+                var session = GetComponent<LiveJangguSession>() ?? gameObject.AddComponent<LiveJangguSession>();
+                session.Bind(markerAxes, bar.State);
+                if (liveSound != null && !GetComponent<InstrumentAudioController>())
+                    gameObject.AddComponent<InstrumentAudioController>().SetJangguProfile(liveSound);
+            }
+        }
         activeCameraId = cameraId;
         hasState = false;
         lastFrameAtMs = double.NegativeInfinity;

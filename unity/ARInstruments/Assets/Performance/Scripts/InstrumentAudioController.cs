@@ -46,6 +46,8 @@ public sealed class InstrumentAudioController : MonoBehaviour
         }
     }
 
+    public void SetJangguProfile(JangguSoundProfile profile) => jangguProfile = profile;
+
     private void Awake()
     {
         if (primarySource == null)

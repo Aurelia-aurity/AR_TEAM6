@@ -148,6 +148,19 @@ public sealed class GpuMalletTracker : MonoBehaviour
         onReadbackSlot2 = OnReadbackSlot2;
     }
 
+    private PlayContextSnapshot playContext;
+    private readonly Vector3[] lastTip = new Vector3[2];
+    private readonly double[] tipTime = new double[2];
+
+    private void ApplyPlayContext(PlayContextSnapshot context)
+    {
+        if (context.Session != sessionId || context.Version != GameEventBus.ContextVersion) return;
+        bool ready = cameraCalibrationReady && cameraStreamingPublished && webCam != null && webCam.isPlaying;
+        playContext = ready ? context : null;
+        Array.Clear(tipTime, 0, tipTime.Length);
+        GameEventBus.ReportTrackingContext(context.Version, ready);
+    }
+
     private void OnEnable()
     {
         EnsureDefaultCalibrationCaptured();
@@ -162,6 +175,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
         {
             cameraId = "primary";
         }
+        GameEventBus.OnPlayContextProposed += ApplyPlayContext;
         sessionId = Guid.NewGuid();
         frameSequence = 0;
         PublishCameraInputState(CameraInputState.Waiting, CameraInputError.None);
@@ -475,6 +489,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
         if (pixelCount <= minPixelArea)
         {
             filter.Clear();
+            tipTime[malletId] = 0;
             GameEventBus.PublishTrackingLost(malletId, timestampMs);
             return new MalletState
             {
@@ -539,6 +554,23 @@ public sealed class GpuMalletTracker : MonoBehaviour
         Vector3 worldPosition = coordinateMapper.MapToWorld(centroid, pixelCount);
         Vector3 worldVelocity = coordinateMapper.MapVelocity(
             new Vector3(smoothVelocity.x, smoothVelocity.y, 0.0f));
+        if (playContext != null && playContext.Version == GameEventBus.ContextVersion)
+        {
+            if (!playContext.TryProjectTip(centroid, SystemInfo.graphicsUVStartsAtTop, out worldPosition))
+            {
+                tipTime[malletId] = 0;
+                GameEventBus.PublishTrackingLost(malletId, timestampMs);
+                return new MalletState { MalletId = malletId, TimestampMs = timestampMs };
+            }
+            double dt = timestampMs - tipTime[malletId];
+            worldVelocity = tipTime[malletId] > 0 && dt > 0 && dt <= 100
+                ? (worldPosition - lastTip[malletId]) * (float)(1000 / dt) : Vector3.zero;
+            if (dt > 0)
+            {
+                lastTip[malletId] = worldPosition;
+                tipTime[malletId] = timestampMs;
+            }
+        }
         return new MalletState
         {
             MalletId = malletId,
@@ -571,6 +603,8 @@ public sealed class GpuMalletTracker : MonoBehaviour
 
     private void OnDisable()
     {
+        GameEventBus.OnPlayContextProposed -= ApplyPlayContext;
+        playContext = null;
         GameEventBus.OnCalibrationCompleted -= ApplyCalibration;
         GameEventBus.OnCalibrationReset -= ResetCalibrationToDefaults;
         ReleaseResources();

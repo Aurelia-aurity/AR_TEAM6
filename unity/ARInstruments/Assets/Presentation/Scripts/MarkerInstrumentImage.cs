@@ -10,6 +10,10 @@ public sealed class MarkerInstrumentImage : MaskableGraphic
     private GameObject prefab, model;
     private RenderTexture target;
     private Vector3 baseCenter;
+    private Vector3 localHeadCenter;
+    internal PlayContextSnapshot Snapshot(long version, Guid session, bool flipped) =>
+        new PlayContextSnapshot(version, session, model.transform, model.transform.TransformPoint(localHeadCenter),
+            intrinsics, distortion, flipped);
     private float headAxisSign;
     private Vector4 intrinsics;
     private float[] distortion;
@@ -64,6 +68,7 @@ public sealed class MarkerInstrumentImage : MaskableGraphic
         baseCenter = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
         var headA = Array.Find(meshes, r => r.name == "Head_A_Inner");
         var headB = Array.Find(meshes, r => r.name == "Head_B_Inner");
+        localHeadCenter = model.transform.InverseTransformPoint((headA.bounds.center + headB.bounds.center) * .5f);
         headAxisSign = Mathf.Sign(headA.bounds.center.x - headB.bounds.center.x);
         model.transform.SetParent(projection.transform, false);
 

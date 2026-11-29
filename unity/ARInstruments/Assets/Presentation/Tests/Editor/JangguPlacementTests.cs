@@ -79,15 +79,54 @@ public sealed class JangguPlacementTests
         Assert.That(instrument.isActiveAndEnabled && model.activeSelf, Is.True);
         Assert.That(model.transform.position, Is.EqualTo(position));
         Assert.That(model.transform.rotation, Is.EqualTo(rotation));
+        var controls = Object.FindFirstObjectByType<ScreenControlBar>().State;
+        long runningVersion = VerifyLiveRun(controls, model, state.SessionId);
         state.State = CameraInputState.Stopped;
         state.ChangedAtMs = 2 + seq;
         GameEventBus.PublishCameraInputState(state);
         Assert.That(axes.isActiveAndEnabled, Is.False);
+        Assert.That(controls.IsRunning, Is.False);
+        Assert.That(GameEventBus.IsActiveContext(runningVersion), Is.False);
         Assert.That(axes.PlacementConfirmed, Is.False);
         Assert.That(model.activeSelf, Is.False);
         Assert.That(instrument.isActiveAndEnabled, Is.False);
         Object.Destroy(texture);
         yield return new ExitPlayMode();
+    }
+
+    private static long VerifyLiveRun(ScreenControlState controls, GameObject model, System.Guid sessionId)
+    {
+        controls.ToggleRun();
+        Assert.That(controls.IsRunning, Is.False, "A disconnected tracker cannot start play.");
+        GameEventBus.OnPlayContextProposed += context =>
+        {
+            Assert.That(context.Model, Is.EqualTo(model.transform));
+            Assert.That(context.Session, Is.EqualTo(sessionId));
+            Assert.That(context.TryProjectTip(new Vector2(635, 335), true, out var tip), Is.True);
+            Assert.That(context.StrikePlane.GetDistanceToPoint(tip), Is.EqualTo(0).Within(.001));
+            GameEventBus.ReportTrackingContext(context.Version, true);
+        };
+        controls.ToggleRun();
+        Assert.That(controls.IsRunning, Is.True);
+        Assert.That(GameEventBus.IsActiveContext(GameEventBus.ContextVersion), Is.True);
+        Assert.That(model.transform.Find("Head_A_Inner Strike Surface"), Is.Not.Null);
+        Assert.That(model.transform.Find("Head_B_Inner Strike Surface"), Is.Not.Null);
+        long runningVersion = GameEventBus.ContextVersion;
+        string struck = null;
+        GameEventBus.OnValidHit += hit => struck = hit.InstrumentId;
+        for (byte side = 0; side < 2; side++)
+        {
+            string head = side == 0 ? "A" : "B";
+            var surface = model.transform.Find($"Head_{head}_Inner Strike Surface");
+            var sample = new MalletState { ContextVersion = runningVersion, MalletId = side,
+                Confidence = 1, TimestampMs = 100, Position = surface.position + surface.forward * .04f };
+            GameEventBus.OnMalletsTracked.Invoke(sample, default);
+            sample.TimestampMs += 20;
+            sample.Position -= surface.forward * .08f;
+            GameEventBus.OnMalletsTracked.Invoke(sample, default);
+            Assert.That(struck, Is.EqualTo(side == 0 ? "janggu_head_a_inner" : "janggu_head_b_inner"));
+        }
+        return runningVersion;
     }
 
     [UnityTest]

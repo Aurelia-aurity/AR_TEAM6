@@ -22,6 +22,8 @@ public sealed class LiveMarkerAxes : MaskableGraphic
         public Vector4 Intrinsics;
         public readonly float[] Distortion = new float[5];
     }
+    internal event Action PlacementLost;
+    internal PlayContextSnapshot Snapshot(long version) => instrument.Snapshot(version, session, flipped);
     public bool PlacementConfirmed { get; private set; }
     public bool CanConfirm => instrument != null && instrument.isActiveAndEnabled
         && points != null && Time.realtimeSinceStartupAsDouble < visibleUntil;
@@ -175,6 +177,7 @@ public sealed class LiveMarkerAxes : MaskableGraphic
 
     public void Invalidate()
     {
+        if (PlacementConfirmed) PlacementLost?.Invoke();
         PlacementConfirmed = false;
         discardPending = true;
         points = null;

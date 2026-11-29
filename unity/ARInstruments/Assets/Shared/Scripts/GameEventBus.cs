@@ -10,6 +10,11 @@ public static class GameEventBus
     public static long ContextVersion { get; private set; }
     public static bool IsContextActive { get; private set; } = true;
 
+    public static event Action<PlayContextSnapshot> OnPlayContextProposed;
+    public static event Action<long, bool> OnTrackingContextReady;
+    public static void ProposePlayContext(PlayContextSnapshot context) => OnPlayContextProposed?.Invoke(context);
+    public static void ReportTrackingContext(long version, bool ready) => OnTrackingContextReady?.Invoke(version, ready);
+
     public static void BeginContext(long version)
     {
         if (version <= ContextVersion)
@@ -114,6 +119,8 @@ public static class GameEventBus
         IsSessionRunning = false;
         SelectedInstrument = InstrumentType.Janggu;
         SelectedCameraDeviceName = string.Empty;
+        OnPlayContextProposed = null;
+        OnTrackingContextReady = null;
         cameraStates.Clear();
         OnRunSessionRequested = null;
         OnRunSessionCompleted = null;
