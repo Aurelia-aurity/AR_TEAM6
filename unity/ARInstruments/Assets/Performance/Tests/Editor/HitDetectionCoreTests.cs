@@ -522,6 +522,158 @@ public sealed class HitDetectionCoreTests
         }
     }
 
+    [Test]
+    public void CalibrationChangeOnStationaryMallets_ProducesZeroFalseHitsAndAllowsLaterRealStrike()
+    {
+        var trackerType = System.Type.GetType("GpuMalletTracker, ARInstruments.Tracking");
+        Assert.That(trackerType, Is.Not.Null);
+
+        GameObject trackerGo = new GameObject("CalibrationChangeTrackerTest");
+        trackerGo.SetActive(false);
+        try
+        {
+            Component tracker = trackerGo.AddComponent(trackerType);
+            trackerType.GetField("minPixelArea").SetValue(tracker, 100u);
+            trackerType.GetField("processNoise").SetValue(tracker, 0.05f);
+            trackerType.GetField("measurementNoise").SetValue(tracker, 0.5f);
+            trackerType.GetField("pixelMin").SetValue(tracker, new Vector2(0f, 0f));
+            trackerType.GetField("pixelMax").SetValue(tracker, new Vector2(1280f, 720f));
+            trackerType.GetField("areaMin").SetValue(tracker, 100.0);
+            trackerType.GetField("areaMax").SetValue(tracker, 3000.0);
+            trackerType.GetField("worldMin").SetValue(tracker, new Vector3(-5f, -3f, 0f));
+            trackerType.GetField("worldMax").SetValue(tracker, new Vector3(5f, 3f, 2f));
+
+            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var configureMethod = trackerType.GetMethod("ConfigureMapperForTesting", flags);
+            var processLeftMethod = trackerType.GetMethod("ProcessLeftSampleForTesting", flags);
+            var processRightMethod = trackerType.GetMethod("ProcessRightSampleForTesting", flags);
+            var applyCalibrationMethod = trackerType.GetMethod("ApplyCalibration",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public);
+            Assert.That(configureMethod, Is.Not.Null);
+            Assert.That(processLeftMethod, Is.Not.Null);
+            Assert.That(processRightMethod, Is.Not.Null);
+            Assert.That(applyCalibrationMethod, Is.Not.Null);
+
+            configureMethod.Invoke(tracker, new object[] { 1280f, 720f, false, 0, false, false });
+
+            core.ClearPads();
+            core.Subscribe();
+            surface.transform.SetPositionAndRotation(new Vector3(0f, 0f, 0.5f), Quaternion.identity);
+            core.RegisterPad(new InstrumentPad
+            {
+                PadId = "z05_pad",
+                HitSurface = surface.transform,
+                HitBox2D = new Rect(-1f, -1f, 2f, 2f)
+            });
+
+            uint stationaryArea = 1000u;
+            MalletState left0 = (MalletState)processLeftMethod.Invoke(tracker, new object[] { 640u * stationaryArea, 360u * stationaryArea, stationaryArea, 0.0 });
+            MalletState right0 = (MalletState)processRightMethod.Invoke(tracker, new object[] { 640u * stationaryArea, 360u * stationaryArea, stationaryArea, 0.0 });
+            Assert.That(left0.Position.z, Is.EqualTo(0.6207f).Within(0.002f));
+            Assert.That(right0.Position.z, Is.EqualTo(0.6207f).Within(0.002f));
+            core.ProcessMalletStates(left0, right0);
+
+            applyCalibrationMethod.Invoke(tracker, new object[] { new Vector2(0f, 0f), new Vector2(1280f, 720f), 700.0, 2700.0 });
+
+            MalletState left1 = (MalletState)processLeftMethod.Invoke(tracker, new object[] { 640u * stationaryArea, 360u * stationaryArea, stationaryArea, 33.0 });
+            MalletState right1 = (MalletState)processRightMethod.Invoke(tracker, new object[] { 640u * stationaryArea, 360u * stationaryArea, stationaryArea, 33.0 });
+            Assert.That(left1.Position.z, Is.EqualTo(0.300f).Within(0.002f));
+            Assert.That(right1.Position.z, Is.EqualTo(0.300f).Within(0.002f));
+            core.ProcessMalletStates(left1, right1);
+
+            Assert.That(hits, Is.Empty, "Changing depth calibration for stationary mallets must produce 0 false hits.");
+
+            // Real crossing under the new calibration must still trigger 1 valid hit.
+            uint frontArea = 1700u;
+            uint backArea = 750u;
+            core.ProcessMalletState((MalletState)processLeftMethod.Invoke(tracker, new object[] { 640u * frontArea, 360u * frontArea, frontArea, 66.0 }));
+            core.ProcessMalletState((MalletState)processLeftMethod.Invoke(tracker, new object[] { 640u * frontArea, 360u * frontArea, frontArea, 99.0 }));
+            core.ProcessMalletState((MalletState)processLeftMethod.Invoke(tracker, new object[] { 640u * backArea, 360u * backArea, backArea, 132.0 }));
+            core.ProcessMalletState((MalletState)processLeftMethod.Invoke(tracker, new object[] { 640u * backArea, 360u * backArea, backArea, 165.0 }));
+
+            Assert.That(hits, Has.Count.EqualTo(1));
+            Assert.That(hits[0].MalletId, Is.EqualTo(0));
+        }
+        finally
+        {
+            Object.DestroyImmediate(trackerGo);
+        }
+    }
+
+    [Test]
+    public void CalibrationResetToDefaultsOnStationaryMallets_ProducesZeroFalseHitsAndAllowsLaterRealStrike()
+    {
+        var trackerType = System.Type.GetType("GpuMalletTracker, ARInstruments.Tracking");
+        Assert.That(trackerType, Is.Not.Null);
+
+        GameObject trackerGo = new GameObject("CalibrationResetTrackerTest");
+        trackerGo.SetActive(false);
+        try
+        {
+            Component tracker = trackerGo.AddComponent(trackerType);
+            trackerType.GetField("minPixelArea").SetValue(tracker, 100u);
+            trackerType.GetField("processNoise").SetValue(tracker, 0.05f);
+            trackerType.GetField("measurementNoise").SetValue(tracker, 0.5f);
+            trackerType.GetField("pixelMin").SetValue(tracker, new Vector2(0f, 0f));
+            trackerType.GetField("pixelMax").SetValue(tracker, new Vector2(1280f, 720f));
+            trackerType.GetField("areaMin").SetValue(tracker, 700.0);
+            trackerType.GetField("areaMax").SetValue(tracker, 2700.0);
+            trackerType.GetField("worldMin").SetValue(tracker, new Vector3(-5f, -3f, 0f));
+            trackerType.GetField("worldMax").SetValue(tracker, new Vector3(5f, 3f, 2f));
+
+            var nonPublicFlags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var publicFlags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
+            var configureMethod = trackerType.GetMethod("ConfigureMapperForTesting", nonPublicFlags);
+            var processLeftMethod = trackerType.GetMethod("ProcessLeftSampleForTesting", nonPublicFlags);
+            var processRightMethod = trackerType.GetMethod("ProcessRightSampleForTesting", nonPublicFlags);
+            var ensureDefaultsMethod = trackerType.GetMethod("EnsureDefaultCalibrationCaptured", publicFlags);
+            var applyCalibrationMethod = trackerType.GetMethod("ApplyCalibration", publicFlags);
+            var resetCalibrationMethod = trackerType.GetMethod("ResetCalibrationToDefaults", publicFlags);
+
+            configureMethod.Invoke(tracker, new object[] { 1280f, 720f, false, 0, false, false });
+            ensureDefaultsMethod.Invoke(tracker, null);
+            applyCalibrationMethod.Invoke(tracker, new object[] { new Vector2(0f, 0f), new Vector2(1280f, 720f), 100.0, 3000.0 });
+
+            core.ClearPads();
+            core.Subscribe();
+            surface.transform.SetPositionAndRotation(new Vector3(0f, 0f, 0.5f), Quaternion.identity);
+            core.RegisterPad(new InstrumentPad
+            {
+                PadId = "z05_pad",
+                HitSurface = surface.transform,
+                HitBox2D = new Rect(-1f, -1f, 2f, 2f)
+            });
+
+            uint stationaryArea = 1000u;
+            MalletState left0 = (MalletState)processLeftMethod.Invoke(tracker, new object[] { 640u * stationaryArea, 360u * stationaryArea, stationaryArea, 0.0 });
+            MalletState right0 = (MalletState)processRightMethod.Invoke(tracker, new object[] { 640u * stationaryArea, 360u * stationaryArea, stationaryArea, 0.0 });
+            core.ProcessMalletStates(left0, right0);
+
+            resetCalibrationMethod.Invoke(tracker, null);
+
+            MalletState left1 = (MalletState)processLeftMethod.Invoke(tracker, new object[] { 640u * stationaryArea, 360u * stationaryArea, stationaryArea, 33.0 });
+            MalletState right1 = (MalletState)processRightMethod.Invoke(tracker, new object[] { 640u * stationaryArea, 360u * stationaryArea, stationaryArea, 33.0 });
+            core.ProcessMalletStates(left1, right1);
+
+            Assert.That(hits, Is.Empty, "Resetting calibration to defaults for stationary mallets must produce 0 false hits.");
+
+            // Real crossing under default calibration must still trigger 1 valid hit.
+            uint frontArea = 1700u;
+            uint backArea = 750u;
+            core.ProcessMalletState((MalletState)processRightMethod.Invoke(tracker, new object[] { 640u * frontArea, 360u * frontArea, frontArea, 66.0 }));
+            core.ProcessMalletState((MalletState)processRightMethod.Invoke(tracker, new object[] { 640u * frontArea, 360u * frontArea, frontArea, 99.0 }));
+            core.ProcessMalletState((MalletState)processRightMethod.Invoke(tracker, new object[] { 640u * backArea, 360u * backArea, backArea, 132.0 }));
+            core.ProcessMalletState((MalletState)processRightMethod.Invoke(tracker, new object[] { 640u * backArea, 360u * backArea, backArea, 165.0 }));
+
+            Assert.That(hits, Has.Count.EqualTo(1));
+            Assert.That(hits[0].MalletId, Is.EqualTo(1));
+        }
+        finally
+        {
+            Object.DestroyImmediate(trackerGo);
+        }
+    }
+
     private void StrikeAtXY(float x, float y, double startMs, int malletId = 0)
     {
         core.ProcessMalletState(new MalletState

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
@@ -255,5 +256,73 @@ public sealed class GpuMalletTrackerTests
         Assert.That(state.Confidence, Is.GreaterThan(0.0f));
         Assert.That(state.Position.x, Is.EqualTo(expectedWorldX).Within(0.01f));
         Assert.That(state.Position.y, Is.EqualTo(expectedWorldY).Within(0.01f));
+    }
+
+    [Test]
+    public void ApplyCalibrationPublishesTrackingLostForTrackedMalletsUsingLastSampleTimestamp()
+    {
+        tracker.areaMin = 100.0;
+        tracker.areaMax = 3000.0;
+        tracker.ConfigureMapperForTesting(1280.0f, 720.0f, frontFacing: false);
+
+        var lostEvents = new List<(int malletId, double timestampMs)>();
+        GameEventBus.OnTrackingLostAt += (id, ts) => lostEvents.Add((id, ts));
+
+        uint area = 1000u;
+        MalletState leftBefore = tracker.ProcessLeftSampleForTesting(640u * area, 360u * area, area, 0.0);
+        MalletState rightBefore = tracker.ProcessRightSampleForTesting(640u * area, 360u * area, area, 0.0);
+        Assert.That(leftBefore.Position.z, Is.EqualTo(0.6207f).Within(0.002f));
+        Assert.That(rightBefore.Position.z, Is.EqualTo(0.6207f).Within(0.002f));
+        Assert.That(lostEvents, Is.Empty);
+
+        tracker.ApplyCalibration(new Vector2(0.0f, 0.0f), new Vector2(1280.0f, 720.0f), 700.0, 2700.0);
+        Assert.That(lostEvents, Has.Count.EqualTo(2));
+        Assert.That(lostEvents, Does.Contain((0, 0.0)));
+        Assert.That(lostEvents, Does.Contain((1, 0.0)));
+
+        // Repeated ApplyCalibration with no new samples must not emit duplicate tracking-lost events.
+        tracker.ApplyCalibration(new Vector2(0.0f, 0.0f), new Vector2(1280.0f, 720.0f), 700.0, 2700.0);
+        Assert.That(lostEvents, Has.Count.EqualTo(2));
+
+        MalletState leftAfter = tracker.ProcessLeftSampleForTesting(640u * area, 360u * area, area, 33.0);
+        MalletState rightAfter = tracker.ProcessRightSampleForTesting(640u * area, 360u * area, area, 33.0);
+        Assert.That(leftAfter.Position.z, Is.EqualTo(0.300f).Within(0.002f));
+        Assert.That(rightAfter.Position.z, Is.EqualTo(0.300f).Within(0.002f));
+        Assert.That(leftAfter.Velocity, Is.EqualTo(Vector3.zero));
+        Assert.That(rightAfter.Velocity, Is.EqualTo(Vector3.zero));
+        Assert.That(lostEvents, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void ResetCalibrationToDefaultsPublishesTrackingLostForTrackedMalletsUsingLastSampleTimestamp()
+    {
+        tracker.areaMin = 700.0;
+        tracker.areaMax = 2700.0;
+        tracker.ConfigureMapperForTesting(1280.0f, 720.0f, frontFacing: false);
+        tracker.EnsureDefaultCalibrationCaptured();
+
+        var lostEvents = new List<(int malletId, double timestampMs)>();
+        GameEventBus.OnTrackingLostAt += (id, ts) => lostEvents.Add((id, ts));
+
+        tracker.ApplyCalibration(new Vector2(0.0f, 0.0f), new Vector2(1280.0f, 720.0f), 100.0, 3000.0);
+        Assert.That(lostEvents, Is.Empty);
+
+        uint area = 1000u;
+        MalletState leftBefore = tracker.ProcessLeftSampleForTesting(640u * area, 360u * area, area, 10.0);
+        MalletState rightBefore = tracker.ProcessRightSampleForTesting(640u * area, 360u * area, area, 10.0);
+        Assert.That(leftBefore.Position.z, Is.EqualTo(0.6207f).Within(0.002f));
+        Assert.That(rightBefore.Position.z, Is.EqualTo(0.6207f).Within(0.002f));
+
+        tracker.ResetCalibrationToDefaults();
+        Assert.That(lostEvents, Has.Count.EqualTo(2));
+        Assert.That(lostEvents, Does.Contain((0, 10.0)));
+        Assert.That(lostEvents, Does.Contain((1, 10.0)));
+
+        MalletState leftAfter = tracker.ProcessLeftSampleForTesting(640u * area, 360u * area, area, 43.0);
+        MalletState rightAfter = tracker.ProcessRightSampleForTesting(640u * area, 360u * area, area, 43.0);
+        Assert.That(leftAfter.Position.z, Is.EqualTo(0.300f).Within(0.002f));
+        Assert.That(rightAfter.Position.z, Is.EqualTo(0.300f).Within(0.002f));
+        Assert.That(leftAfter.Velocity, Is.EqualTo(Vector3.zero));
+        Assert.That(rightAfter.Velocity, Is.EqualTo(Vector3.zero));
     }
 }

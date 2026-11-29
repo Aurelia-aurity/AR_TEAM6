@@ -47,6 +47,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
     private const int ResultCount = 6;
     private const int ThreadsPerGroup = 8;
     private const int ReadbackSlotCount = 3;
+    private const int MalletCount = 2;
 
     private WebCamTexture webCam;
     private readonly ComputeBuffer[] resultBuffers = new ComputeBuffer[ReadbackSlotCount];
@@ -57,6 +58,8 @@ public sealed class GpuMalletTracker : MonoBehaviour
     private readonly uint[] clearData = new uint[ResultCount];
     private readonly long[] dispatchVersions = new long[ReadbackSlotCount];
     private readonly Guid[] dispatchSessions = new Guid[ReadbackSlotCount];
+    private readonly bool[] hasTrackedSampleHistory = new bool[MalletCount];
+    private readonly double[] lastTrackedSampleTimestampMs = new double[MalletCount];
     private long filterVersion;
     private long frameSequence;
     private int nextReadbackSlot;
@@ -184,6 +187,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
         filterVersion = 0;
         leftFilter.Clear();
         rightFilter.Clear();
+        ClearTrackedSampleHistory();
 
         if (string.IsNullOrEmpty(cameraId))
         {
@@ -502,6 +506,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
         {
             leftFilter.Clear();
             rightFilter.Clear();
+            ClearTrackedSampleHistory();
             filterVersion = version;
         }
 
@@ -541,7 +546,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
         if (pixelCount <= minPixelArea || !double.IsFinite(timestampMs))
         {
             filter.Clear();
-            GameEventBus.PublishTrackingLost(malletId, timestampMs);
+            PublishTrackingLostForMallet(malletId, timestampMs);
             return TrackingLostState(malletId, timestampMs);
         }
 
@@ -551,7 +556,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
         if (!float.IsFinite(centroid.x) || !float.IsFinite(centroid.y))
         {
             filter.Clear();
-            GameEventBus.PublishTrackingLost(malletId, timestampMs);
+            PublishTrackingLostForMallet(malletId, timestampMs);
             return TrackingLostState(malletId, timestampMs);
         }
 
@@ -566,14 +571,14 @@ public sealed class GpuMalletTracker : MonoBehaviour
         if (recalibrationRequired)
         {
             filter.Clear();
-            GameEventBus.PublishTrackingLost(malletId, timestampMs);
+            PublishTrackingLostForMallet(malletId, timestampMs);
             return TrackingLostState(malletId, timestampMs);
         }
 
         if (!coordinateMapper.TryMapToWorld(centroid, pixelCount, out Vector3 rawWorldPosition))
         {
             filter.Clear();
-            GameEventBus.PublishTrackingLost(malletId, timestampMs);
+            PublishTrackingLostForMallet(malletId, timestampMs);
             return TrackingLostState(malletId, timestampMs);
         }
 
@@ -581,7 +586,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
         if (!float.IsFinite(confidence) || confidence <= 0.0f)
         {
             filter.Clear();
-            GameEventBus.PublishTrackingLost(malletId, timestampMs);
+            PublishTrackingLostForMallet(malletId, timestampMs);
             return TrackingLostState(malletId, timestampMs);
         }
 
@@ -595,10 +600,11 @@ public sealed class GpuMalletTracker : MonoBehaviour
         if (!KalmanFilter3D.IsFinite(smoothPosition) || !KalmanFilter3D.IsFinite(smoothVelocity))
         {
             filter.Clear();
-            GameEventBus.PublishTrackingLost(malletId, timestampMs);
+            PublishTrackingLostForMallet(malletId, timestampMs);
             return TrackingLostState(malletId, timestampMs);
         }
 
+        RecordTrackedSample(malletId, timestampMs);
         return new MalletState
         {
             MalletId = malletId,
@@ -617,6 +623,16 @@ public sealed class GpuMalletTracker : MonoBehaviour
     {
         EnsureMapperInitializedForTesting();
         return ProcessSample(0, sumX, sumY, pixelCount, timestampMs, leftFilter);
+    }
+
+    internal MalletState ProcessRightSampleForTesting(
+        uint sumX,
+        uint sumY,
+        uint pixelCount,
+        double timestampMs)
+    {
+        EnsureMapperInitializedForTesting();
+        return ProcessSample(1, sumX, sumY, pixelCount, timestampMs, rightFilter);
     }
 
     internal void ConfigureMapperForTesting(
@@ -849,6 +865,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
 
         leftFilter.Clear();
         rightFilter.Clear();
+        ClearTrackedSampleHistory();
         filterVersion = 0;
         nextReadbackSlot = 0;
         sessionId = Guid.Empty;
@@ -925,6 +942,8 @@ public sealed class GpuMalletTracker : MonoBehaviour
         {
             hasCalibrationFrameSpec = false;
         }
+
+        PublishTrackingHistoryBreakForBothMallets();
     }
 
     public void ResetCalibrationToDefaults()
@@ -957,6 +976,54 @@ public sealed class GpuMalletTracker : MonoBehaviour
                 areaMax,
                 worldMin,
                 worldMax);
+        }
+
+        PublishTrackingHistoryBreakForBothMallets();
+    }
+
+    private void ClearTrackedSampleHistory()
+    {
+        for (int i = 0; i < MalletCount; i++)
+        {
+            hasTrackedSampleHistory[i] = false;
+            lastTrackedSampleTimestampMs[i] = 0.0;
+        }
+    }
+
+    private void RecordTrackedSample(int malletId, double timestampMs)
+    {
+        if (malletId >= 0 && malletId < MalletCount && double.IsFinite(timestampMs))
+        {
+            hasTrackedSampleHistory[malletId] = true;
+            lastTrackedSampleTimestampMs[malletId] = timestampMs;
+        }
+    }
+
+    private void PublishTrackingLostForMallet(int malletId, double timestampMs)
+    {
+        if (malletId >= 0 && malletId < MalletCount)
+        {
+            hasTrackedSampleHistory[malletId] = false;
+        }
+
+        GameEventBus.PublishTrackingLost(malletId, timestampMs);
+    }
+
+    private void PublishTrackingHistoryBreakForBothMallets()
+    {
+        for (int malletId = 0; malletId < MalletCount; malletId++)
+        {
+            if (!hasTrackedSampleHistory[malletId])
+            {
+                continue;
+            }
+
+            double timestampMs = lastTrackedSampleTimestampMs[malletId];
+            hasTrackedSampleHistory[malletId] = false;
+            if (double.IsFinite(timestampMs))
+            {
+                GameEventBus.PublishTrackingLost(malletId, timestampMs);
+            }
         }
     }
 
