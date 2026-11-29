@@ -14,6 +14,7 @@ public sealed class InstrumentAudioController : MonoBehaviour
     private const int InitialVoicesPerSource = 8;
 
     [SerializeField] private JangguSoundProfile jangguProfile;
+    [SerializeField] private BukSoundProfile bukProfile;
     [SerializeField] private AudioSource primarySource;
     [SerializeField] private AudioSource secondarySource;
 
@@ -47,6 +48,7 @@ public sealed class InstrumentAudioController : MonoBehaviour
     }
 
     public void SetJangguProfile(JangguSoundProfile profile) => jangguProfile = profile;
+    public void SetBukProfile(BukSoundProfile profile) => bukProfile = profile;
 
     private void Awake()
     {
@@ -136,43 +138,48 @@ public sealed class InstrumentAudioController : MonoBehaviour
 
     private void OnValidHit(HitEvent hit)
     {
-        if (!isActiveAndEnabled || jangguProfile == null || !GameEventBus.IsActiveContext(hit.ContextVersion)
+        if (!isActiveAndEnabled || !GameEventBus.IsActiveContext(hit.ContextVersion)
             || string.IsNullOrEmpty(hit.InstrumentId))
         {
             return;
         }
 
-        int strength = JangguSoundProfile.GetStrengthIndex(hit.HitForce);
+        int strength = InstrumentSoundBinding.GetStrengthIndex(hit.HitForce);
         switch (hit.InstrumentId)
         {
             case "janggu_head_a_inner":
-                PlaySample(primarySource, primaryVoices, strength, 1.0f);
+                PlaySample(jangguProfile, primarySource, primaryVoices, strength, 1.0f);
                 break;
             case "janggu_head_a_outer":
-                PlaySample(primarySource, primaryVoices, strength, 1.06f);
+                PlaySample(jangguProfile, primarySource, primaryVoices, strength, 1.06f);
                 break;
             case "janggu_head_b_inner":
-                PlaySample(secondarySource, secondaryVoices, StrengthCount + strength, 1.0f);
+                PlaySample(jangguProfile, secondarySource, secondaryVoices, StrengthCount + strength, 1.0f);
                 break;
             case "janggu_head_b_outer":
-                PlaySample(secondarySource, secondaryVoices, StrengthCount + strength, 1.05f);
+                PlaySample(jangguProfile, secondarySource, secondaryVoices, StrengthCount + strength, 1.05f);
                 break;
             case "buk_head_a_inner":
             case "buk_head_b_inner":
-                PlaySample(secondarySource, secondaryVoices, StrengthCount + strength, 0.78f);
+                if (bukProfile != null)
+                    PlaySample(bukProfile, secondarySource, secondaryVoices, strength, 1.0f);
+                else
+                    PlaySample(jangguProfile, secondarySource, secondaryVoices, StrengthCount + strength, 0.78f);
                 break;
             case "buk_head_a_outer":
             case "buk_head_b_outer":
-                PlaySample(secondarySource, secondaryVoices, StrengthCount + strength, 0.92f);
+                PlaySample(jangguProfile, secondarySource, secondaryVoices, StrengthCount + strength, 0.92f);
                 break;
         }
     }
 
-    private void PlaySample(AudioSource template, List<AudioSource> voices, int sample, float pitchMultiplier)
+    private void PlaySample(InstrumentSoundProfile profile, AudioSource template, List<AudioSource> voices,
+        int sample, float pitchMultiplier)
     {
-        AudioClip clip = jangguProfile.GetSample(sample);
-        float gain = jangguProfile.GetGain(sample);
-        float pitch = Mathf.Clamp(jangguProfile.GetPitch(sample) * pitchMultiplier, MinPitch, MaxPitch);
+        if (profile == null) return;
+        AudioClip clip = profile.GetSample(sample);
+        float gain = profile.GetGain(sample);
+        float pitch = Mathf.Clamp(profile.GetPitch(sample) * pitchMultiplier, MinPitch, MaxPitch);
         Play(template, voices, clip, gain, pitch);
     }
 
