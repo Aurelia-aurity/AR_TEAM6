@@ -18,7 +18,7 @@ Play 중 조절한 값은 실행을 종료하면 저장되지 않습니다. 기�
 
 Unity에서 `Assets/Presentation/Scenes/JangguPlacementLive.unity`를 열고 Play를 누릅니다. `PrimaryCameraInput`의 `GpuMalletTracker`가 카메라를 열고, `CameraDisplay`의 `CameraFramePresenter`가 논리 ID `primary`의 상태와 프레임을 수신합니다. `TestVideoInput`과 `TestTrackingInput`은 이 씬에서 꺼져 있습니다.
 
-첫 프레임 전에는 영상 영역에 대기 안내가 표시됩니다. 프레임을 받으면 체커보드 촬영을 위해 카메라 영상을 표시합니다. 고정 장구와 자세 슬라이더를 시험하려면 `JangguPlacementPreview.unity`를 사용합니다.
+첫 프레임 전에는 영상 영역에 대기 안내가 표시됩니다. 96 mm 마커(ID 0)를 비추면 마커 중앙에 장구가 나타나고 A면이 마커의 초록 축을 향합니다. 마커가 없는 체커보드 촬영에서는 카메라 영상만 표시됩니다. 고정 장구와 자세 슬라이더를 시험하려면 `JangguPlacementPreview.unity`를 사용합니다.
 
 고정 마커 인쇄, 보드 실측, 휴대폰 촬영 및 보정값 계산 방법은 [마커·보정 준비 안내](calibration/README.md)를 참고합니다.
 

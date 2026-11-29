@@ -27,9 +27,9 @@ public sealed class JangguPlacementTests
         var texture = new Texture2D(1280, 720, TextureFormat.RGBA32, false);
         var pixels = Enumerable.Repeat((Color32)Color.white, 1280 * 720).ToArray();
         string[] cells = { "000000", "010110", "001010", "000110", "000100", "000000" };
-        for (int y = 0; y < 180; y++)
-            for (int x = 0; x < 180; x++)
-                if (cells[y / 30][x / 30] == '0') pixels[(719 - 200 - y) * 1280 + 400 + x] = Color.black;
+        for (int y = 0; y < 72; y++)
+            for (int x = 0; x < 72; x++)
+                if (cells[y / 12][x / 12] == '0') pixels[(719 - 300 - y) * 1280 + 600 + x] = Color.black;
         texture.SetPixels32(pixels);
         texture.Apply();
         var axes = Object.FindFirstObjectByType<LiveMarkerAxes>(FindObjectsInactive.Include);
@@ -48,10 +48,21 @@ public sealed class JangguPlacementTests
         }
         Assert.That(mesh, Is.Not.Null);
         Assert.That(mesh.vertexCount, Is.EqualTo(12));
+        var instrument = Object.FindFirstObjectByType<MarkerInstrumentImage>();
+        Assert.That(instrument.isActiveAndEnabled, Is.True);
+        AssertVisibleModelOnTransparentBackground((RenderTexture)instrument.mainTexture);
+        var model = GameObject.Find("Janggu(Clone)");
+        var heads = model.GetComponentsInChildren<MeshRenderer>();
+        Vector3 a = heads.Single(r => r.name == "Head_A_Inner").bounds.center;
+        Vector3 b = heads.Single(r => r.name == "Head_B_Inner").bounds.center;
+        Assert.That(Vector3.Dot((a - b).normalized, Vector3.up), Is.GreaterThan(.9f));
+        Assert.That(heads.Max(r => r.bounds.max.z), Is.EqualTo(.096f * 917f / 72).Within(.06f));
         state.State = CameraInputState.Stopped;
         state.ChangedAtMs = 2 + seq;
         GameEventBus.PublishCameraInputState(state);
         Assert.That(axes.isActiveAndEnabled, Is.False);
+        Assert.That(model.activeSelf, Is.False);
+        Assert.That(instrument.isActiveAndEnabled, Is.False);
         Object.Destroy(texture);
         yield return new ExitPlayMode();
     }

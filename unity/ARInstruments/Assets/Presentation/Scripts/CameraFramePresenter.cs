@@ -10,6 +10,7 @@ public sealed class CameraFramePresenter : MonoBehaviour
     [SerializeField, Tooltip("Logical camera ID from A, not the device name. Applied on enable.")]
     private string cameraId = "primary";
     [SerializeField] private bool showMarkerAxes;
+    [SerializeField] private GameObject markerInstrument;
     private LiveMarkerAxes markerAxes;
 
     private CameraDisplayView display;
@@ -23,7 +24,8 @@ public sealed class CameraFramePresenter : MonoBehaviour
     {
         display = GetComponent<CameraDisplayView>();
         if (showMarkerAxes && markerAxes == null)
-            markerAxes = LiveMarkerAxes.Create(display.VideoImageRect);
+            markerAxes = LiveMarkerAxes.Create(display.VideoImageRect, markerInstrument,
+                GetComponent<MalletCursorPresenter>()?.ProjectionCamera);
         activeCameraId = cameraId;
         hasState = false;
         lastFrameAtMs = double.NegativeInfinity;

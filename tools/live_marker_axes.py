@@ -40,7 +40,11 @@ def main():
                     continue
                 pixels, _ = cv2.projectPoints(axes, rotation, translation, matrix, distortion)
                 if np.isfinite(pixels).all():
-                    reply = b"\x01" + pixels.astype("<f4").tobytes()
+                    # Same observation drives both the debug axes and the instrument.
+                    # Camera-space marker origin, printed +Y (head A), +Z (table normal).
+                    packet = np.concatenate((pixels.ravel(), translation.ravel(), basis[:, 1],
+                                             basis[:, 2], matrix[[0, 1, 0, 1], [0, 1, 2, 2]], distortion))
+                    reply = b"\x01" + packet.astype("<f4").tobytes()
                     break
         sys.stdout.buffer.write(reply)
         sys.stdout.buffer.flush()

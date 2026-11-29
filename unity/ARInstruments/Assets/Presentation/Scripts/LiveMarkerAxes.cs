@@ -13,7 +13,15 @@ public sealed class LiveMarkerAxes : MaskableGraphic
     private Color32[] pixels;
     private byte[] gray;
     private Process worker;
-    private Task<Vector2[]> pending;
+    private Task<Observation> pending;
+    private MarkerInstrumentImage instrument;
+    internal sealed class Observation
+    {
+        public readonly Vector2[] Points = new Vector2[4];
+        public Vector3 Origin, HeadDirection, TableNormal;
+        public Vector4 Intrinsics;
+        public readonly float[] Distortion = new float[5];
+    }
     private Vector2[] points;
     private double requestedAt, visibleUntil;
     private bool failed;
@@ -23,7 +31,7 @@ public sealed class LiveMarkerAxes : MaskableGraphic
     private bool discardPending;
     private string warning;
 
-    public static LiveMarkerAxes Create(RectTransform image)
+    public static LiveMarkerAxes Create(RectTransform image, GameObject prefab = null, Camera projection = null)
     {
         var go = new GameObject("MarkerAxes", typeof(RectTransform), typeof(CanvasRenderer), typeof(LiveMarkerAxes));
         var axes = go.GetComponent<LiveMarkerAxes>();
@@ -32,6 +40,8 @@ public sealed class LiveMarkerAxes : MaskableGraphic
         axes.rectTransform.anchorMax = Vector2.one;
         axes.rectTransform.offsetMin = axes.rectTransform.offsetMax = Vector2.zero;
         axes.raycastTarget = false;
+        if (prefab != null && projection != null)
+            axes.instrument = MarkerInstrumentImage.Create(image, prefab, projection);
         return axes;
     }
 
@@ -89,7 +99,10 @@ public sealed class LiveMarkerAxes : MaskableGraphic
         });
     }
 
-    private Vector2[] Detect(Process process, Color32[] owned, bool flip)
+    private static Vector3 ReadCameraVector(BinaryReader reader) =>
+        new Vector3(reader.ReadSingle(), -reader.ReadSingle(), reader.ReadSingle());
+
+    private Observation Detect(Process process, Color32[] owned, bool flip)
     {
         if (gray == null) gray = new byte[Width * Height];
         for (int y = 0; y < Height; y++)
@@ -106,9 +119,14 @@ public sealed class LiveMarkerAxes : MaskableGraphic
         input.Flush();
         var reader = new BinaryReader(process.StandardOutput.BaseStream);
         if (reader.ReadByte() == 0) return null;
-        var result = new Vector2[4];
-        for (int i = 0; i < result.Length; i++)
-            result[i] = new Vector2((reader.ReadSingle() + .5f) / Width, 1 - (reader.ReadSingle() + .5f) / Height);
+        var result = new Observation();
+        for (int i = 0; i < result.Points.Length; i++)
+            result.Points[i] = new Vector2((reader.ReadSingle() + .5f) / Width, 1 - (reader.ReadSingle() + .5f) / Height);
+        result.Origin = ReadCameraVector(reader);
+        result.HeadDirection = ReadCameraVector(reader);
+        result.TableNormal = ReadCameraVector(reader);
+        result.Intrinsics = new Vector4(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+        for (int i = 0; i < result.Distortion.Length; i++) result.Distortion[i] = reader.ReadSingle();
         return result;
     }
 
@@ -120,7 +138,9 @@ public sealed class LiveMarkerAxes : MaskableGraphic
             try
             {
                 var result = pending.GetAwaiter().GetResult();
-                points = !discardPending && now < requestedAt + .4 ? result : null;
+                if (discardPending || now >= requestedAt + .4) result = null;
+                points = result?.Points;
+                if (instrument != null) instrument.Present(result);
                 visibleUntil = requestedAt + .4;
                 SetVerticesDirty();
             }
@@ -130,6 +150,7 @@ public sealed class LiveMarkerAxes : MaskableGraphic
         if (points != null && now >= visibleUntil)
         {
             points = null;
+            if (instrument != null) instrument.Present(null);
             SetVerticesDirty();
         }
     }
@@ -138,6 +159,7 @@ public sealed class LiveMarkerAxes : MaskableGraphic
     {
         discardPending = true;
         points = null;
+        if (instrument != null) instrument.Present(null);
         SetVerticesDirty();
     }
 
@@ -156,6 +178,7 @@ public sealed class LiveMarkerAxes : MaskableGraphic
 
     protected override void OnDestroy()
     {
+        if (instrument != null) Destroy(instrument.gameObject);
         if (worker != null)
         {
             try { if (!worker.HasExited) worker.Kill(); }
