@@ -334,16 +334,27 @@ public sealed class JangguPlacementTests
         yield return null;
 
         var display = Object.FindFirstObjectByType<CameraDisplayView>();
+        var controls = display.GetComponent<ScreenControlBar>();
+        var controlsCanvas = controls.transform.Find("ScreenControls").GetComponent<Canvas>();
+        Assert.That(controlsCanvas.isRootCanvas, Is.False);
+        Assert.That(controlsCanvas.GetComponent<CanvasScaler>(), Is.Null,
+            "The nested controls canvas must inherit scaling from the camera display.");
+
         Canvas.ForceUpdateCanvases();
-        var bar = (RectTransform)display.transform.Find("ScreenControls/SafeArea/BottomBar");
+        var bottomBar = (RectTransform)controlsCanvas.transform.Find("SafeArea/BottomBar");
         var barCorners = new Vector3[4];
-        bar.GetWorldCorners(barCorners);
+        bottomBar.GetWorldCorners(barCorners);
         Assert.That(barCorners[0].x, Is.EqualTo(Screen.safeArea.xMin).Within(1));
         Assert.That(barCorners[0].y, Is.EqualTo(Screen.safeArea.yMin).Within(1));
         Assert.That(barCorners[2].x, Is.EqualTo(Screen.safeArea.xMax).Within(1));
-        var footerCorners = new Vector3[4];
-        ((RectTransform)display.transform.Find("Footer")).GetWorldCorners(footerCorners);
-        Assert.That(footerCorners[0].y, Is.GreaterThanOrEqualTo(barCorners[2].y));
+
+        Assert.That(display.IsAdminMode, Is.False);
+        CameraDisplayPreviewPlayTests.AssertNoBottomUiOverlap(display, controls, expectAdminDiagnosticsVisible: false);
+        controls.State.SetMode(ScreenMode.Administrator);
+        Assert.That(display.IsAdminMode, Is.True);
+        CameraDisplayPreviewPlayTests.AssertNoBottomUiOverlap(display, controls, expectAdminDiagnosticsVisible: true);
+        controls.State.SetMode(ScreenMode.User);
+
         Assert.That(display.GetComponent<CameraFramePresenter>().isActiveAndEnabled, Is.True);
         Assert.That(display.Status, Is.EqualTo(CameraDisplayStatus.Waiting));
         var viewport = display.transform.Find("PreviewFrame/VideoViewport");
