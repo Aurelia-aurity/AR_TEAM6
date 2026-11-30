@@ -161,7 +161,11 @@ public sealed class JangguPlacementTests
             Assert.That(overlay.mainTexture.height, Is.EqualTo(height));
 
             var worker = (System.Diagnostics.Process)workerField.GetValue(axes);
+            string interpreter = worker.StartInfo.FileName;
             using var observed = System.Diagnostics.Process.GetProcessById(worker.Id);
+            Assert.That(Path.GetFullPath(observed.MainModule.FileName), Is.Not.EqualTo(
+                Path.GetFullPath("Library/MarkerPython/Scripts/python.exe")).IgnoreCase,
+                "Unity must own the interpreter process that reads the frames.");
             yield return new WaitForSecondsRealtime(.12f);
             PublishFrame();
             axes.enabled = false;
@@ -171,6 +175,35 @@ public sealed class JangguPlacementTests
                 yield return null;
             Assert.That(observed.HasExited, Is.True);
             Assert.That(axes.CanConfirm, Is.False);
+
+            // This process keeps both pipes open without ever replying to a frame.
+            var stalled = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                interpreter, "-c \"import time; time.sleep(30)\"")
+            {
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardInput = true, RedirectStandardOutput = true
+            });
+            using var stalledObserver = System.Diagnostics.Process.GetProcessById(stalled.Id);
+            workerField.SetValue(axes, stalled);
+            LogAssert.Expect(LogType.Warning, "Marker axes unavailable: The marker worker stopped responding.");
+            axes.enabled = true;
+            deadline = Time.realtimeSinceStartupAsDouble + 10;
+            while (!stalledObserver.HasExited && Time.realtimeSinceStartupAsDouble < deadline)
+            {
+                PublishFrame();
+                yield return null;
+            }
+            Assert.That(stalledObserver.HasExited, Is.True, "A stalled interpreter must be terminated.");
+            axes.enabled = false;
+            axes.enabled = true;
+            deadline = Time.realtimeSinceStartupAsDouble + 12;
+            while (!axes.CanConfirm && Time.realtimeSinceStartupAsDouble < deadline)
+            {
+                PublishFrame();
+                yield return null;
+            }
+            Assert.That(axes.CanConfirm, Is.True, "A new worker must resume detection after shutdown.");
+            axes.enabled = false;
 
             // The worker reads the profile again on restart and rejects invalid content.
             File.WriteAllText(profileFile, "{}");

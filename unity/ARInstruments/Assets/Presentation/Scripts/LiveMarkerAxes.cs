@@ -195,16 +195,31 @@ public sealed class LiveMarkerAxes : MaskableGraphic
     private static Process StartWorker(string profilePath, Vector2Int size)
     {
         string project = Path.GetDirectoryName(Application.dataPath);
-        string python = Path.Combine(project, "Library/MarkerPython/Scripts/python.exe");
+        string environment = Path.Combine(project, "Library/MarkerPython");
+        string launcher = Path.Combine(environment, "Scripts/python.exe");
         string script = Path.GetFullPath(Path.Combine(project, "../../tools/live_marker_axes.py"));
-        if (!File.Exists(python) || !File.Exists(script))
+        if (!File.Exists(launcher) || !File.Exists(script))
             throw new FileNotFoundException("Set up the Windows Editor marker worker as described in docs/calibration/README.md.");
+        // Start the interpreter itself so Kill targets the process that owns the pipes.
+        string python = null;
+        foreach (string line in File.ReadLines(Path.Combine(environment, "pyvenv.cfg")))
+        {
+            int separator = line.IndexOf('=');
+            if (separator >= 0 && line.Substring(0, separator).Trim() == "home")
+            {
+                python = Path.Combine(line.Substring(separator + 1).Trim(), "python.exe");
+                break;
+            }
+        }
+        if (!File.Exists(python)) throw new FileNotFoundException("Marker Python base interpreter is missing.", python);
         string arguments = $"-u \"{script}\" --profile \"{profilePath}\" --expected-size {size.x} {size.y}";
-        return Process.Start(new ProcessStartInfo(python, arguments)
+        var start = new ProcessStartInfo(python, arguments)
         {
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true
-        }) ?? throw new InvalidOperationException("Could not start the marker worker.");
+        };
+        start.EnvironmentVariables["__PYVENV_LAUNCHER__"] = launcher;
+        return Process.Start(start) ?? throw new InvalidOperationException("Could not start the marker worker.");
     }
 
     private static Vector3 ReadCameraVector(BinaryReader reader) =>
@@ -298,7 +313,12 @@ public sealed class LiveMarkerAxes : MaskableGraphic
         // A pending request owns the streams. Terminate its child to unblock I/O,
         // then let cleanup close the streams after that request has completed.
         bool busy = request is { IsCompleted: false };
-        if (busy) TerminateWorker(process);
+        if (busy)
+        {
+            pixels = null;
+            gray = null;
+            TerminateWorker(process);
+        }
         else CloseWorkerInput(process);
         workerCleanup = Task.Run(() => FinishWorker(process, request, busy));
     }
@@ -307,7 +327,17 @@ public sealed class LiveMarkerAxes : MaskableGraphic
     {
         if (request != null)
         {
-            await Task.WhenAny(request).ConfigureAwait(false);
+            if (await Task.WhenAny(request, Task.Delay(1000)).ConfigureAwait(false) != request)
+            {
+                TerminateWorker(process);
+                // Release the restart gate while the old I/O unwinds with its own buffers.
+                _ = request.ContinueWith(completed =>
+                {
+                    _ = completed.Exception;
+                    process.Dispose();
+                }, TaskScheduler.Default);
+                return;
+            }
             _ = request.Exception; // Observe faults caused by an intentional stop.
         }
         using (process)
