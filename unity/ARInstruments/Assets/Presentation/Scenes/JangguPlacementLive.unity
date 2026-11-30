@@ -789,6 +789,8 @@ MonoBehaviour:
   showMarkerAxes: 1
   markerInstrument: {fileID: 5796895241045798614, guid: 190c97932c408454f9823dbf97606005, type: 3}
   markerBukInstrument: {fileID: 2177081881113483414, guid: bb7e887fa1248954180f13a02b8c9e32, type: 3}
+  markerCameraDeviceName:
+  markerCalibrationProfilePath: docs/calibration/droidcam-primary-1280x720.json
 --- !u!114 &951146288
 MonoBehaviour:
   m_ObjectHideFlags: 0

@@ -12,6 +12,10 @@ public sealed class CameraFramePresenter : MonoBehaviour
     [SerializeField] private bool showMarkerAxes;
     [SerializeField] private GameObject markerInstrument;
     [SerializeField] private GameObject markerBukInstrument;
+    [SerializeField, Tooltip("Optional device name to match for marker detection.")]
+    private string markerCameraDeviceName;
+    [SerializeField, Tooltip("Marker calibration JSON path, relative to the repository root or absolute.")]
+    private string markerCalibrationProfilePath = LiveMarkerAxes.DefaultCalibrationProfilePath;
     private LiveMarkerAxes markerAxes;
 
     private CameraDisplayView display;
@@ -26,7 +30,8 @@ public sealed class CameraFramePresenter : MonoBehaviour
         display = GetComponent<CameraDisplayView>();
         if (showMarkerAxes && markerAxes == null)
             markerAxes = LiveMarkerAxes.Create(display.VideoImageRect, markerInstrument,
-                GetComponent<MalletCursorPresenter>()?.ProjectionCamera, markerBukInstrument);
+                GetComponent<MalletCursorPresenter>()?.ProjectionCamera, markerBukInstrument,
+                markerCameraDeviceName, markerCalibrationProfilePath);
         if (markerAxes != null && (markerInstrument != null || markerBukInstrument != null))
         {
             var bar = GetComponent<ScreenControlBar>();

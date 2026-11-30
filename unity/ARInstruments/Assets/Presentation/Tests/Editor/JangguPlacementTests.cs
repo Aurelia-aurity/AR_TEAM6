@@ -2,6 +2,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -23,7 +25,7 @@ public sealed class JangguPlacementTests
         EditorSceneManager.OpenScene(LiveScenePath);
         GameObject.Find("PrimaryCameraInput").SetActive(false);
         yield return new EnterPlayMode();
-        var state = new CameraInputStateData { CameraId = "primary", DeviceName = "DroidCam Video",
+        var state = new CameraInputStateData { CameraId = "primary", DeviceName = "USB Test Camera",
             SessionId = System.Guid.NewGuid(), State = CameraInputState.Streaming, ChangedAtMs = 1 };
         GameEventBus.PublishCameraInputState(state);
         var texture = CreateMarkerFrame();
@@ -72,6 +74,14 @@ public sealed class JangguPlacementTests
         Assert.That(model.transform.rotation, Is.EqualTo(rotation));
         var controls = Object.FindFirstObjectByType<ScreenControlBar>().State;
         long runningVersion = VerifyLiveRun(controls, model, state.SessionId);
+        LogAssert.Expect(LogType.Warning, "Marker axes require an upright input (0° rotation). Received 90°.");
+        GameEventBus.PublishCameraFrame(new CameraFrameData
+        {
+            CameraId = state.CameraId, SessionId = state.SessionId, FrameSequence = ++seq,
+            ReceivedAtMs = 1 + seq, Texture = texture, ClockwiseRotation = 90
+        });
+        Assert.That(Object.FindFirstObjectByType<CameraDisplayView>().Status, Is.EqualTo(CameraDisplayStatus.Streaming));
+        Assert.That(axes.PlacementConfirmed || controls.IsRunning || GameEventBus.IsActiveContext(runningVersion), Is.False);
         state.State = CameraInputState.Stopped;
         state.ChangedAtMs = 2 + seq;
         GameEventBus.PublishCameraInputState(state);
@@ -82,6 +92,106 @@ public sealed class JangguPlacementTests
         Assert.That(model.activeSelf, Is.False);
         Assert.That(instrument.isActiveAndEnabled, Is.False);
         Object.Destroy(texture);
+        yield return new ExitPlayMode();
+    }
+
+    [UnityTest]
+    public IEnumerator ConfiguredMarkerProfileUsesItsFrameSizeAndStopsWorkerOnDisable()
+    {
+        if (!File.Exists("Library/MarkerPython/Scripts/python.exe"))
+            Assert.Ignore("Requires the Windows Editor marker worker environment.");
+
+        const string deviceName = "USB Marker Camera";
+        const string profileFile = "Library/MarkerPython/Test Marker 보정.json";
+        const int width = 640, height = 480;
+        File.WriteAllText(profileFile, @"{
+            ""camera"": { ""frame_width_px"": 640, ""frame_height_px"": 480 },
+            ""source"": ""USB 카메라 보정"",
+            ""camera_matrix"": [[600, 0, 320], [0, 600, 240], [0, 0, 1]],
+            ""distortion_coefficients"": [0, 0, 0, 0, 0],
+            ""marker_side_m"": 0.096
+        }");
+        try
+        {
+            EditorSceneManager.OpenScene(LiveScenePath);
+            GameObject.Find("PrimaryCameraInput").SetActive(false);
+            var presenter = new SerializedObject(Object.FindFirstObjectByType<CameraFramePresenter>());
+            presenter.FindProperty("markerCameraDeviceName").stringValue = deviceName;
+            presenter.FindProperty("markerCalibrationProfilePath").stringValue = Path.GetFullPath(profileFile);
+            presenter.ApplyModifiedPropertiesWithoutUndo();
+            yield return new EnterPlayMode();
+
+            var axes = Object.FindFirstObjectByType<LiveMarkerAxes>(FindObjectsInactive.Include);
+            var overlay = Object.FindFirstObjectByType<MarkerInstrumentImage>(FindObjectsInactive.Include);
+            var state = new CameraInputStateData
+            {
+                CameraId = "primary", DeviceName = deviceName, SessionId = System.Guid.NewGuid(),
+                State = CameraInputState.Streaming, ChangedAtMs = 1
+            };
+            GameEventBus.PublishCameraInputState(state);
+            var texture = CreateMarkerFrame(width, height);
+            var frame = new CameraFrameData { CameraId = state.CameraId, SessionId = state.SessionId, Texture = texture };
+            void PublishFrame()
+            {
+                frame.ReceivedAtMs = 2 + ++frame.FrameSequence;
+                GameEventBus.PublishCameraFrame(frame);
+            }
+
+            var workerField = typeof(LiveMarkerAxes).GetField("worker", BindingFlags.Instance | BindingFlags.NonPublic);
+            LogAssert.Expect(LogType.Warning, "Marker axes require camera 'USB Marker Camera'. Received 'Other Camera'.");
+            axes.Submit(frame, "Other Camera");
+            Assert.That(workerField.GetValue(axes), Is.Null);
+
+            var wrongSize = Texture2D.whiteTexture;
+            frame.Texture = wrongSize;
+            LogAssert.Expect(LogType.Warning, $"Marker axes require 640x480 for the configured profile. "
+                + $"Received {wrongSize.width}x{wrongSize.height}.");
+            axes.Submit(frame, deviceName);
+            Assert.That(workerField.GetValue(axes), Is.Null);
+
+            frame.Texture = texture;
+            double deadline = Time.realtimeSinceStartupAsDouble + 12;
+            while (!axes.CanConfirm && Time.realtimeSinceStartupAsDouble < deadline)
+            {
+                PublishFrame();
+                yield return null;
+            }
+            Assert.That(axes.CanConfirm, Is.True);
+            Assert.That(overlay.mainTexture.width, Is.EqualTo(width));
+            Assert.That(overlay.mainTexture.height, Is.EqualTo(height));
+
+            var worker = (System.Diagnostics.Process)workerField.GetValue(axes);
+            using var observed = System.Diagnostics.Process.GetProcessById(worker.Id);
+            yield return new WaitForSecondsRealtime(.12f);
+            PublishFrame();
+            axes.enabled = false;
+            Assert.That(workerField.GetValue(axes), Is.Null);
+            deadline = Time.realtimeSinceStartupAsDouble + 5;
+            while (!observed.HasExited && Time.realtimeSinceStartupAsDouble < deadline)
+                yield return null;
+            Assert.That(observed.HasExited, Is.True);
+            Assert.That(axes.CanConfirm, Is.False);
+
+            // The worker reads the profile again on restart and rejects invalid content.
+            File.WriteAllText(profileFile, "{}");
+            LogAssert.Expect(LogType.Warning, new Regex("^Marker axes unavailable: "));
+            axes.enabled = true;
+            deadline = Time.realtimeSinceStartupAsDouble + 5;
+            while (workerField.GetValue(axes) == null && Time.realtimeSinceStartupAsDouble < deadline)
+            {
+                PublishFrame();
+                if (workerField.GetValue(axes) == null) yield return null;
+            }
+            Assert.That(workerField.GetValue(axes), Is.Not.Null);
+            while (workerField.GetValue(axes) != null && Time.realtimeSinceStartupAsDouble < deadline)
+                yield return null;
+            Assert.That(workerField.GetValue(axes), Is.Null);
+            Object.Destroy(texture);
+        }
+        finally
+        {
+            File.Delete(profileFile);
+        }
         yield return new ExitPlayMode();
     }
 
@@ -245,14 +355,15 @@ public sealed class JangguPlacementTests
         Assert.That(stopNotifications, Is.EqualTo(1));
     }
 
-    private static Texture2D CreateMarkerFrame()
+    private static Texture2D CreateMarkerFrame(int width = 1280, int height = 720)
     {
-        var texture = new Texture2D(1280, 720, TextureFormat.RGBA32, false);
-        var pixels = Enumerable.Repeat((Color32)Color.white, 1280 * 720).ToArray();
+        var texture = new Texture2D(width, height, TextureFormat.RGBA32, false);
+        var pixels = Enumerable.Repeat((Color32)Color.white, width * height).ToArray();
+        int left = width / 2 - 40, top = height / 2 - 60;
         string[] cells = { "000000", "010110", "001010", "000110", "000100", "000000" };
         for (int y = 0; y < 72; y++)
             for (int x = 0; x < 72; x++)
-                if (cells[y / 12][x / 12] == '0') pixels[(719 - 300 - y) * 1280 + 600 + x] = Color.black;
+                if (cells[y / 12][x / 12] == '0') pixels[(height - 1 - top - y) * width + left + x] = Color.black;
         texture.SetPixels32(pixels);
         texture.Apply();
         return texture;

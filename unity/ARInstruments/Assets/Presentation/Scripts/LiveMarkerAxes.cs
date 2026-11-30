@@ -1,24 +1,47 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
 using Debug = UnityEngine.Debug;
 
-// Windows Editor debug overlay for the calibrated DroidCam stream.
+// Windows Editor overlay for a calibrated camera stream.
 public sealed class LiveMarkerAxes : MaskableGraphic
 {
-    private const int Width = 1280, Height = 720;
+    internal const string DefaultCalibrationProfilePath = "docs/calibration/droidcam-primary-1280x720.json";
+    private const double WorkerTimeoutSeconds = 5;
+    private string expectedDeviceName;
+    private string calibrationProfilePath = DefaultCalibrationProfilePath;
+    private Vector2Int frameSize;
     private Color32[] pixels;
     private byte[] gray;
     private Process worker;
     private Task<Observation> pending;
+    private Task workerCleanup;
     private MarkerInstrumentImage instrument;
     private GameObject jangguPrefab, bukPrefab;
     private ScreenInstrument selectedInstrument = ScreenInstrument.Janggu;
+
+    [Serializable]
+    private sealed class Profile
+    {
+        public int[] image_size_px = null;
+        public CameraProfile camera = null;
+    }
+
+    [Serializable]
+    private sealed class CameraProfile
+    {
+        public int frame_width_px = 0;
+        public int frame_height_px = 0;
+    }
+
     internal sealed class Observation
     {
+        public Vector2Int FrameSize;
         public readonly Vector2[] Points = new Vector2[4];
         public Vector3 Origin, HeadDirection, TableNormal;
         public Vector4 Intrinsics;
@@ -55,7 +78,7 @@ public sealed class LiveMarkerAxes : MaskableGraphic
     private string warning;
 
     public static LiveMarkerAxes Create(RectTransform image, GameObject prefab = null, Camera projection = null,
-        GameObject bukPrefab = null)
+        GameObject bukPrefab = null, string deviceName = null, string calibrationProfilePath = null)
     {
         var go = new GameObject("MarkerAxes", typeof(RectTransform), typeof(CanvasRenderer), typeof(LiveMarkerAxes));
         var axes = go.GetComponent<LiveMarkerAxes>();
@@ -64,6 +87,9 @@ public sealed class LiveMarkerAxes : MaskableGraphic
         axes.rectTransform.anchorMax = Vector2.one;
         axes.rectTransform.offsetMin = axes.rectTransform.offsetMax = Vector2.zero;
         axes.raycastTarget = false;
+        axes.expectedDeviceName = deviceName?.Trim();
+        if (!string.IsNullOrWhiteSpace(calibrationProfilePath))
+            axes.calibrationProfilePath = calibrationProfilePath.Trim();
         axes.jangguPrefab = prefab;
         axes.bukPrefab = bukPrefab;
         if ((prefab != null || bukPrefab != null) && projection != null)
@@ -86,81 +112,126 @@ public sealed class LiveMarkerAxes : MaskableGraphic
 
     public void Submit(CameraFrameData frame, string device)
     {
-        if (frame.SessionId != session || flipped != frame.VerticallyMirrored || rotation != frame.ClockwiseRotation)
+        bool newSession = frame.SessionId != session;
+        if (newSession || flipped != frame.VerticallyMirrored || rotation != frame.ClockwiseRotation)
         {
             Invalidate();
             session = frame.SessionId;
             flipped = frame.VerticallyMirrored;
             rotation = frame.ClockwiseRotation;
         }
-        if (device != "DroidCam Video" || frame.Texture.width != Width || frame.Texture.height != Height)
+        if (newSession) failed = false;
+        if (rotation != 0)
         {
-            Invalidate();
-            string message = $"Marker axes require DroidCam Video at {Width}x{Height}; received {device} at {frame.Texture.width}x{frame.Texture.height}.";
-            if (warning != message) Debug.LogWarning(message, this);
-            warning = message;
+            RejectFrame($"Marker axes require an upright input (0° rotation). Received {rotation}°.");
             return;
         }
-        warning = null;
+        if (!string.IsNullOrEmpty(expectedDeviceName) && !string.Equals(device, expectedDeviceName, StringComparison.Ordinal))
+        {
+            RejectFrame($"Marker axes require camera '{expectedDeviceName}'. Received '{device}'.");
+            return;
+        }
+        if (failed || frame.Texture == null) return;
+
         double now = Time.realtimeSinceStartupAsDouble;
-        if (PlacementConfirmed || failed || pending != null || now - requestedAt < 0.1) return;
         try
         {
-            if (worker == null) worker = StartWorker();
+            if (frameSize == default) LoadProfile();
+            if (frame.Texture.width != frameSize.x || frame.Texture.height != frameSize.y)
+            {
+                RejectFrame($"Marker axes require {frameSize.x}x{frameSize.y} for the configured profile. "
+                    + $"Received {frame.Texture.width}x{frame.Texture.height}.");
+                return;
+            }
+            warning = null;
+            if (PlacementConfirmed || pending != null || workerCleanup is { IsCompleted: false }
+                || now - requestedAt < 0.1)
+                return;
+
             if (frame.Texture is WebCamTexture webcam)
                 pixels = webcam.GetPixels32(pixels);
             else if (frame.Texture is Texture2D texture && texture.isReadable)
                 pixels = texture.GetPixels32();
             else return;
 
+            worker ??= StartWorker(calibrationProfilePath, frameSize);
+            var input = worker.StandardInput.BaseStream;
+            var output = worker.StandardOutput.BaseStream;
+            var ownedPixels = pixels;
+            var ownedGray = gray ??= new byte[checked(frameSize.x * frameSize.y)];
+            var size = frameSize;
+            bool flip = flipped;
             requestedAt = now;
             discardPending = false;
-            // The buffer belongs to this request until the single worker returns.
-            var owned = pixels;
-            var process = worker;
-            bool flip = flipped;
-            pending = Task.Run(() => Detect(process, owned, flip));
+            // Only this request may use the pipes and pixel buffers until it completes.
+            pending = Task.Run(() => Detect(input, output, ownedPixels, ownedGray, size, flip));
         }
         catch (Exception ex) { ReportFailure(ex); }
     }
 
-    private static Process StartWorker()
+    private void RejectFrame(string message)
+    {
+        Invalidate();
+        if (warning != message) Debug.LogWarning(message, this);
+        warning = message;
+    }
+
+    private void LoadProfile()
+    {
+        string repository = Path.GetFullPath(Path.Combine(Application.dataPath, "../../.."));
+        calibrationProfilePath = Path.GetFullPath(Path.Combine(repository, calibrationProfilePath));
+        var profile = JsonUtility.FromJson<Profile>(File.ReadAllText(calibrationProfilePath));
+        if (profile?.image_size_px is { Length: 2 } size)
+            frameSize = new Vector2Int(size[0], size[1]);
+        else if (profile?.image_size_px == null && profile?.camera != null)
+            frameSize = new Vector2Int(profile.camera.frame_width_px, profile.camera.frame_height_px);
+        if (frameSize.x <= 0 || frameSize.y <= 0)
+        {
+            frameSize = default;
+            throw new InvalidDataException($"No valid frame size in marker calibration '{calibrationProfilePath}'.");
+        }
+    }
+
+    private static Process StartWorker(string profilePath, Vector2Int size)
     {
         string project = Path.GetDirectoryName(Application.dataPath);
         string python = Path.Combine(project, "Library/MarkerPython/Scripts/python.exe");
         string script = Path.GetFullPath(Path.Combine(project, "../../tools/live_marker_axes.py"));
         if (!File.Exists(python) || !File.Exists(script))
             throw new FileNotFoundException("Set up the Windows Editor marker worker as described in docs/calibration/README.md.");
-        return Process.Start(new ProcessStartInfo(python, $"-u \"{script}\"")
+        string arguments = $"-u \"{script}\" --profile \"{profilePath}\" --expected-size {size.x} {size.y}";
+        return Process.Start(new ProcessStartInfo(python, arguments)
         {
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true
-        });
+        }) ?? throw new InvalidOperationException("Could not start the marker worker.");
     }
 
     private static Vector3 ReadCameraVector(BinaryReader reader) =>
         new Vector3(reader.ReadSingle(), -reader.ReadSingle(), reader.ReadSingle());
 
-    private Observation Detect(Process process, Color32[] owned, bool flip)
+    private static Observation Detect(Stream input, Stream output, Color32[] pixels, byte[] gray,
+        Vector2Int size, bool flip)
     {
-        if (gray == null) gray = new byte[Width * Height];
-        for (int y = 0; y < Height; y++)
+        int width = size.x, height = size.y;
+        for (int y = 0; y < height; y++)
         {
-            int source = (flip ? y : Height - 1 - y) * Width;
-            for (int x = 0; x < Width; x++)
+            int source = (flip ? y : height - 1 - y) * width;
+            for (int x = 0; x < width; x++)
             {
-                Color32 c = owned[source + x];
-                gray[y * Width + x] = (byte)((77 * c.r + 150 * c.g + 29 * c.b) >> 8);
+                Color32 c = pixels[source + x];
+                gray[y * width + x] = (byte)((77 * c.r + 150 * c.g + 29 * c.b) >> 8);
             }
         }
-        var input = process.StandardInput.BaseStream;
         input.Write(gray, 0, gray.Length);
         input.Flush();
-        var reader = new BinaryReader(process.StandardOutput.BaseStream);
-        if (reader.ReadByte() == 0) return null;
-        var result = new Observation();
+        using var reader = new BinaryReader(output, Encoding.UTF8, leaveOpen: true);
+        byte status = reader.ReadByte();
+        if (status == 0) return null;
+        if (status != 1) throw new InvalidDataException("Invalid marker worker reply.");
+        var result = new Observation { FrameSize = size };
         for (int i = 0; i < result.Points.Length; i++)
-            result.Points[i] = new Vector2((reader.ReadSingle() + .5f) / Width, 1 - (reader.ReadSingle() + .5f) / Height);
+            result.Points[i] = new Vector2((reader.ReadSingle() + .5f) / width, 1 - (reader.ReadSingle() + .5f) / height);
         result.Origin = ReadCameraVector(reader);
         result.HeadDirection = ReadCameraVector(reader);
         result.TableNormal = ReadCameraVector(reader);
@@ -186,6 +257,10 @@ public sealed class LiveMarkerAxes : MaskableGraphic
             catch (Exception ex) { ReportFailure(ex); }
             pending = null;
         }
+        else if (pending != null && now - requestedAt >= WorkerTimeoutSeconds)
+        {
+            ReportFailure(new TimeoutException("The marker worker stopped responding."));
+        }
         if (points != null && now >= visibleUntil)
         {
             points = null;
@@ -207,24 +282,82 @@ public sealed class LiveMarkerAxes : MaskableGraphic
     private void ReportFailure(Exception ex)
     {
         failed = true;
+        StopWorker();
         Invalidate();
         Debug.LogWarning($"Marker axes unavailable: {ex.Message}", this);
     }
 
+    private void StopWorker()
+    {
+        var process = worker;
+        var request = pending;
+        worker = null;
+        pending = null;
+        if (process == null) return;
+
+        // A pending request owns the streams. Terminate its child to unblock I/O,
+        // then let cleanup close the streams after that request has completed.
+        bool busy = request is { IsCompleted: false };
+        if (busy) TerminateWorker(process);
+        else CloseWorkerInput(process);
+        workerCleanup = Task.Run(() => FinishWorker(process, request, busy));
+    }
+
+    private static async Task FinishWorker(Process process, Task request, bool inputOpen)
+    {
+        if (request != null)
+        {
+            await Task.WhenAny(request).ConfigureAwait(false);
+            _ = request.Exception; // Observe faults caused by an intentional stop.
+        }
+        using (process)
+        {
+            try
+            {
+                if (inputOpen) CloseWorkerInput(process);
+                if (!process.WaitForExit(250)) TerminateWorker(process);
+                process.StandardOutput.Close();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"Marker worker cleanup failed: {ex.Message}");
+            }
+        }
+    }
+
+    private static void CloseWorkerInput(Process process)
+    {
+        try { process.StandardInput.Close(); }
+        catch (IOException) { } // The child already closed its end of the pipe.
+    }
+
+    private static void TerminateWorker(Process process)
+    {
+        try { if (!process.HasExited) process.Kill(); }
+        catch (InvalidOperationException) { } // The child exited between the two calls.
+        catch (Win32Exception ex)
+        {
+            if (!process.HasExited) Debug.LogWarning($"Could not terminate the marker worker: {ex.Message}");
+        }
+    }
+
+    protected override void OnEnable()
+    {
+        failed = false;
+        base.OnEnable();
+    }
+
     protected override void OnDisable()
     {
+        StopWorker();
         Invalidate();
         base.OnDisable();
     }
 
     protected override void OnDestroy()
     {
+        StopWorker();
         if (instrument != null) Destroy(instrument.gameObject);
-        if (worker != null)
-        {
-            try { if (!worker.HasExited) worker.Kill(); }
-            finally { worker.Dispose(); }
-        }
         base.OnDestroy();
     }
 

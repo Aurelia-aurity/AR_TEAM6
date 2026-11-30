@@ -5,7 +5,7 @@ using UnityEngine.UI;
 /// Renders the marker-relative model into the same pixel space as the raw camera image.
 public sealed class MarkerInstrumentImage : MaskableGraphic
 {
-    private const int Width = 1280, Height = 720, ModelLayer = 31;
+    private const int ModelLayer = 31;
     private Camera projection;
     private GameObject prefab, model;
     private RenderTexture target;
@@ -96,15 +96,16 @@ public sealed class MarkerInstrumentImage : MaskableGraphic
 
     private void InitializeProjection(LiveMarkerAxes.Observation pose)
     {
+        int width = pose.FrameSize.x, height = pose.FrameSize.y;
         intrinsics = pose.Intrinsics; // fx, fy, cx, cy in top-left-origin source pixels.
         distortion = pose.Distortion;
-        target = new RenderTexture(Width, Height, 24, RenderTextureFormat.ARGB32);
+        target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
         target.Create();
         projection.targetTexture = target;
         float n = projection.nearClipPlane;
         float cx = intrinsics.z + .5f, cy = intrinsics.w + .5f;
         projection.projectionMatrix = Matrix4x4.Frustum(-cx * n / intrinsics.x,
-            (Width - cx) * n / intrinsics.x, -(Height - cy) * n / intrinsics.y,
+            (width - cx) * n / intrinsics.x, -(height - cy) * n / intrinsics.y,
             cy * n / intrinsics.y, n, projection.farClipPlane);
     }
 
@@ -112,6 +113,7 @@ public sealed class MarkerInstrumentImage : MaskableGraphic
     {
         mesh.Clear();
         if (target == null) return;
+        int width = target.width, height = target.height;
         // Warp the undistorted rendered image to match the stream's lens distortion.
         const int columns = 32, rows = 18;
         Rect rect = rectTransform.rect;
@@ -120,13 +122,13 @@ public sealed class MarkerInstrumentImage : MaskableGraphic
         {
             Vector2 uv = new Vector2((float)col / columns, (float)row / rows);
             float cx = intrinsics.z + .5f, cy = intrinsics.w + .5f;
-            float x = (uv.x * Width - cx) / intrinsics.x;
-            float y = ((1 - uv.y) * Height - cy) / intrinsics.y;
+            float x = (uv.x * width - cx) / intrinsics.x;
+            float y = ((1 - uv.y) * height - cy) / intrinsics.y;
             float r2 = x * x + y * y;
             float radial = 1 + r2 * (distortion[0] + r2 * (distortion[1] + r2 * distortion[4]));
             float dx = x * radial + 2 * distortion[2] * x * y + distortion[3] * (r2 + 2 * x * x);
             float dy = y * radial + distortion[2] * (r2 + 2 * y * y) + 2 * distortion[3] * x * y;
-            var mapped = new Vector2((dx * intrinsics.x + cx) / Width, 1 - (dy * intrinsics.y + cy) / Height);
+            var mapped = new Vector2((dx * intrinsics.x + cx) / width, 1 - (dy * intrinsics.y + cy) / height);
             mesh.AddVert(Rect.NormalizedToPoint(rect, mapped), Color.white, uv);
             if (row == 0 || col == 0) continue;
             int i = row * (columns + 1) + col;
