@@ -2,7 +2,6 @@
     "name": "ARInstruments.Presentation",
     "references": [
         "ARInstruments.Shared",
-        "ARInstruments.Tracking",
         "ARInstruments.Performance",
         "Unity.ugui",
         "Unity.InputSystem"
