@@ -1,38 +1,38 @@
 using System;
 using UnityEngine;
 
-// Frozen camera calibration and model placement for one live janggu run.
+// Frozen camera calibration and model placement for one live drum run.
 public sealed class PlayContextSnapshot
 {
     public readonly long Version;
     public readonly Guid Session;
+    public readonly InstrumentType Instrument;
     public readonly Transform Model;
     public readonly Matrix4x4 CameraToWorld;
     public readonly Plane StrikePlane;
     private readonly Vector4 intrinsics;
     private readonly float[] distortion;
-    private readonly bool verticallyMirrored;
 
-    public PlayContextSnapshot(long version, Guid session, Transform model, Vector3 headCenter,
-        Vector4 intrinsics, float[] distortion, bool verticallyMirrored)
+    public PlayContextSnapshot(long version, Guid session, InstrumentType instrument, Transform model,
+        Vector3 headCenter, Vector4 intrinsics, float[] distortion)
     {
         Version = version;
         Session = session;
+        Instrument = instrument;
         Model = model;
         CameraToWorld = model.parent.localToWorldMatrix;
         StrikePlane = new Plane(model.up, headCenter);
         this.intrinsics = intrinsics;
         this.distortion = (float[])distortion.Clone();
-        this.verticallyMirrored = verticallyMirrored;
     }
 
     // A single camera observes a ray. For this demo the tips move at drum-centre height.
-    public bool TryProjectTip(Vector2 pixel, bool textureStartsAtTop, out Vector3 position)
+    // The detector and the tracker both use oriented pixels with the origin at the top left.
+    public bool TryProjectTip(Vector2 pixel, out Vector3 position)
     {
         position = default;
-        float y = textureStartsAtTop != verticallyMirrored ? pixel.y : 719 - pixel.y;
         float xd = (pixel.x - intrinsics.z) / intrinsics.x;
-        float yd = (y - intrinsics.w) / intrinsics.y;
+        float yd = (pixel.y - intrinsics.w) / intrinsics.y;
         float u = xd, v = yd;
         for (int i = 0; i < 8; i++)
         {

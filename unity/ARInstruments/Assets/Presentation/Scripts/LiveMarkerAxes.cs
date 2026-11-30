@@ -26,7 +26,7 @@ public sealed class LiveMarkerAxes : MaskableGraphic
     }
     internal event Action PlacementLost;
     internal PlayContextSnapshot Snapshot(long version) => instrument != null && instrument.isActiveAndEnabled
-        ? instrument.Snapshot(version, session, flipped) : null;
+        ? instrument.Snapshot(version, session, (InstrumentType)selectedInstrument) : null;
     public bool PlacementConfirmed { get; private set; }
     public bool CanConfirm => instrument != null && instrument.isActiveAndEnabled
         && points != null && Time.realtimeSinceStartupAsDouble < visibleUntil;

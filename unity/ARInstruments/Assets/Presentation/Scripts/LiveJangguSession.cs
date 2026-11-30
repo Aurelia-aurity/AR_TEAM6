@@ -1,14 +1,13 @@
 using UnityEngine;
 
-// Owns the runtime pads and the tracking version for the live placement screen.
+// Coordinates the UI and the versioned play context for the live placement screen.
 public sealed class LiveJangguSession : MonoBehaviour
 {
     private LiveMarkerAxes placement;
     private ScreenControlState controls;
-    private DrumStrikeSurfaces surfaces;
-    private InstrumentHitRuntime hits;
     private long version;
     private bool trackingReady;
+    private bool performanceReady;
     private long idleVersion;
 
     internal void Bind(LiveMarkerAxes axes, ScreenControlState state)
@@ -30,6 +29,7 @@ public sealed class LiveJangguSession : MonoBehaviour
         controls.InstrumentChanged += InstrumentChanged;
         placement.PlacementLost += Stop;
         GameEventBus.OnTrackingContextReady += TrackingApplied;
+        GameEventBus.OnPerformanceContextReady += PerformanceApplied;
         placement.SelectInstrument(controls.Instrument);
     }
 
@@ -43,6 +43,7 @@ public sealed class LiveJangguSession : MonoBehaviour
         controls.InstrumentChanged -= InstrumentChanged;
         placement.PlacementLost -= Stop;
         GameEventBus.OnTrackingContextReady -= TrackingApplied;
+        GameEventBus.OnPerformanceContextReady -= PerformanceApplied;
     }
 
     private void InstrumentChanged(ScreenInstrument instrument)
@@ -54,6 +55,11 @@ public sealed class LiveJangguSession : MonoBehaviour
     private void TrackingApplied(long appliedVersion, bool ready)
     {
         if (appliedVersion == version) trackingReady = ready;
+    }
+
+    private void PerformanceApplied(long appliedVersion, bool ready)
+    {
+        if (appliedVersion == version) performanceReady = ready;
     }
 
     private void RunRequested(int id, bool run)
@@ -80,14 +86,17 @@ public sealed class LiveJangguSession : MonoBehaviour
 
         version = context.Version;
         trackingReady = false;
+        performanceReady = false;
         GameEventBus.BeginContext(version);
         GameEventBus.ProposePlayContext(context);
         if (version != context.Version) return;
+        if (trackingReady)
+        {
+            GameEventBus.ProposePerformanceContext(context);
+            if (version != context.Version) return;
+        }
 
-        string regionPrefix = selection == ScreenInstrument.Buk ? "buk" : "janggu";
-        if (!trackingReady || !DrumStrikeSurfaces.TryCreate(context.Model,
-            new DrumHeadDefinition("Head_A_Inner", $"{regionPrefix}_head_a_inner"),
-            new DrumHeadDefinition("Head_B_Inner", $"{regionPrefix}_head_b_inner"), out surfaces))
+        if (!trackingReady || !performanceReady)
         {
             string error = trackingReady ? "선택한 악기의 양쪽 안쪽 타격면을 찾을 수 없습니다."
                 : "채 추적 카메라의 연결과 보정 상태를 확인해 주세요.";
@@ -95,9 +104,6 @@ public sealed class LiveJangguSession : MonoBehaviour
             controls.CompleteRunRequest(id, false, error);
             return;
         }
-        hits = new InstrumentHitRuntime(surfaces.Pads);
-        hits.Detection.RearmDistance = .03f;
-        hits.Subscribe();
         GameEventBus.ActivateContext(version);
         GameEventBus.PublishSessionRunningChanged(true);
         controls.CompleteRunRequest(id, true);
@@ -115,11 +121,8 @@ public sealed class LiveJangguSession : MonoBehaviour
     {
         version = 0;
         trackingReady = false;
+        performanceReady = false;
         idleVersion = GameEventBus.ContextVersion + 1;
         GameEventBus.BeginContext(idleVersion);
-        hits?.Dispose();
-        hits = null;
-        surfaces?.Dispose();
-        surfaces = null;
     }
 }

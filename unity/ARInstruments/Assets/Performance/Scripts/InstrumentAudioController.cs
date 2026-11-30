@@ -47,7 +47,6 @@ public sealed class InstrumentAudioController : MonoBehaviour
         }
     }
 
-    public void SetJangguProfile(JangguSoundProfile profile) => jangguProfile = profile;
     public void SetBukProfile(BukSoundProfile profile) => bukProfile = profile;
 
     private void Awake()

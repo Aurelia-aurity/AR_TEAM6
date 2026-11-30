@@ -167,21 +167,18 @@ public sealed class GpuMalletTracker : MonoBehaviour
     }
 
     private PlayContextSnapshot playContext;
-    private readonly Vector3[] lastTip = new Vector3[2];
-    private readonly double[] tipTime = new double[2];
 
     private void ClearPreviousPlayContext(long _)
     {
         playContext = null;
-        Array.Clear(tipTime, 0, tipTime.Length);
     }
 
     private void ApplyPlayContext(PlayContextSnapshot context)
     {
         if (context.Session != sessionId || context.Version != GameEventBus.ContextVersion) return;
-        bool ready = cameraCalibrationReady && cameraStreamingPublished && webCam != null && webCam.isPlaying;
+        bool ready = cameraCalibrationReady && !recalibrationRequired
+            && cameraStreamingPublished && webCam != null && webCam.isPlaying;
         playContext = ready ? context : null;
-        Array.Clear(tipTime, 0, tipTime.Length);
         GameEventBus.ReportTrackingContext(context.Version, ready);
     }
 
@@ -599,7 +596,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
         bool hasLiveContext = playContext != null && playContext.Version == GameEventBus.ContextVersion;
         Vector3 rawWorldPosition;
         bool mapped = hasLiveContext
-            ? playContext.TryProjectTip(centroid, SystemInfo.graphicsUVStartsAtTop, out rawWorldPosition)
+            ? playContext.TryProjectTip(centroid, out rawWorldPosition)
             : coordinateMapper.TryMapToWorld(centroid, pixelCount, out rawWorldPosition);
         if (!mapped)
         {

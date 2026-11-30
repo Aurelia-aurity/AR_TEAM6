@@ -739,6 +739,12 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 419987144912059104, guid: b4996c2f380d8544caebb453dcb053ec, type: 3}
       insertIndex: -1
       addedObject: {fileID: 951146287}
+    - targetCorrespondingSourceObject: {fileID: 419987144912059104, guid: b4996c2f380d8544caebb453dcb053ec, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 951146288}
+    - targetCorrespondingSourceObject: {fileID: 419987144912059104, guid: b4996c2f380d8544caebb453dcb053ec, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 951146289}
   m_SourcePrefab: {fileID: 100100000, guid: b4996c2f380d8544caebb453dcb053ec, type: 3}
 --- !u!114 &951146282 stripped
 MonoBehaviour:
@@ -783,8 +789,34 @@ MonoBehaviour:
   showMarkerAxes: 1
   markerInstrument: {fileID: 5796895241045798614, guid: 190c97932c408454f9823dbf97606005, type: 3}
   markerBukInstrument: {fileID: 2177081881113483414, guid: bb7e887fa1248954180f13a02b8c9e32, type: 3}
-  liveSound: {fileID: 11400000, guid: 5ac6474f567b4921acc61eab7473d597, type: 2}
-  liveBukSound: {fileID: 11400000, guid: ad45262f1c3c4c339a720abec4a2ac72, type: 2}
+--- !u!114 &951146288
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 951146286}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1df58e092d2b47eb91da505e1d2ad21f, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: ARInstruments.Performance::LiveDrumPerformance
+--- !u!114 &951146289
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 951146286}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 13fee10fe6b8a04448f97880bc3e643b, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: ARInstruments.Performance::InstrumentAudioController
+  jangguProfile: {fileID: 11400000, guid: 5ac6474f567b4921acc61eab7473d597, type: 2}
+  bukProfile: {fileID: 11400000, guid: ad45262f1c3c4c339a720abec4a2ac72, type: 2}
+  primarySource: {fileID: 0}
+  secondarySource: {fileID: 0}
 --- !u!114 &1017082504
 MonoBehaviour:
   m_ObjectHideFlags: 0
