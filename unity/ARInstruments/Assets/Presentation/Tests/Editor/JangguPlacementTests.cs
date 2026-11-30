@@ -486,6 +486,16 @@ public sealed class JangguPlacementTests
 
         Canvas.ForceUpdateCanvases();
         var bottomBar = (RectTransform)controlsCanvas.transform.Find("SafeArea/BottomBar");
+        // The UI can request a stop even when the live session is already idle.
+        long idleVersion = GameEventBus.ContextVersion;
+        controls.State.ReportRunning(true);
+        var runButton = bottomBar.Find("RunStop").GetComponent<Button>();
+        runButton.onClick.Invoke();
+        Assert.That(controls.State.IsPending, Is.False);
+        Assert.That(controls.State.IsRunning, Is.False);
+        Assert.That(controls.State.Message, Is.Empty);
+        Assert.That(runButton.interactable, Is.True);
+        Assert.That(GameEventBus.ContextVersion, Is.EqualTo(idleVersion));
         var barCorners = new Vector3[4];
         bottomBar.GetWorldCorners(barCorners);
         Assert.That(barCorners[0].x, Is.EqualTo(Screen.safeArea.xMin).Within(1));

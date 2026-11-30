@@ -66,7 +66,10 @@ public sealed class LiveJangguSession : MonoBehaviour
     {
         if (!run)
         {
-            Stop();
+            if (version == 0)
+                controls.CompleteRunRequest(id, true);
+            else
+                Stop();
             return;
         }
         ScreenInstrument selection = controls.Instrument;
