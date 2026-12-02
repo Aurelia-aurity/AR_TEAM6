@@ -378,4 +378,177 @@ public sealed class GpuMalletTrackerTests
             UnityEngine.Object.DestroyImmediate(cameraRoot);
         }
     }
+
+    [Test]
+    public void SelectReadbackMetricsPrefersRoiWhenValidAndFallsBackToFullFrame()
+    {
+        GpuMalletTracker.SelectReadbackMetrics(
+            fullSumX: 10000u, fullSumY: 8000u, fullCount: 400u,
+            roiSumX: 3000u, roiSumY: 2000u, roiCount: 250u,
+            minArea: 100u, roiEnabled: true,
+            out uint sx, out uint sy, out uint cnt);
+        Assert.That(sx, Is.EqualTo(3000u));
+        Assert.That(sy, Is.EqualTo(2000u));
+        Assert.That(cnt, Is.EqualTo(250u));
+
+        // When ROI pixel count drops below minArea, immediately fall back to full-frame totals.
+        GpuMalletTracker.SelectReadbackMetrics(
+            fullSumX: 10000u, fullSumY: 8000u, fullCount: 400u,
+            roiSumX: 300u, roiSumY: 200u, roiCount: 50u,
+            minArea: 100u, roiEnabled: true,
+            out sx, out sy, out cnt);
+        Assert.That(sx, Is.EqualTo(10000u));
+        Assert.That(sy, Is.EqualTo(8000u));
+        Assert.That(cnt, Is.EqualTo(400u));
+    }
+
+    [Test]
+    public void ColorCalibrationEventsUpdateAndResetMalletHsvThresholds()
+    {
+        tracker.EnsureDefaultCalibrationCaptured();
+        Vector3 initialLeftLower = tracker.leftLowerHSV;
+        Vector3 initialRightUpper = tracker.rightUpperHSV;
+
+        tracker.ApplyColorCalibration(1, new Vector3(0.18f, 0.25f, 0.25f), new Vector3(0.42f, 1.0f, 1.0f));
+        Assert.That(tracker.rightLowerHSV, Is.EqualTo(new Vector3(0.18f, 0.25f, 0.25f)));
+        Assert.That(tracker.rightUpperHSV, Is.EqualTo(new Vector3(0.42f, 1.0f, 1.0f)));
+        Assert.That(tracker.leftLowerHSV, Is.EqualTo(initialLeftLower));
+
+        // Invalid non-finite thresholds must be ignored without corrupting active values.
+        tracker.ApplyColorCalibration(1, new Vector3(float.NaN, 0.2f, 0.2f), Vector3.one);
+        Assert.That(tracker.rightLowerHSV, Is.EqualTo(new Vector3(0.18f, 0.25f, 0.25f)));
+
+        tracker.ResetColorCalibrationToDefaults();
+        Assert.That(tracker.leftLowerHSV, Is.EqualTo(initialLeftLower));
+        Assert.That(tracker.rightUpperHSV, Is.EqualTo(initialRightUpper));
+    }
+
+    [Test]
+    public void MalletTrackerComputeShaderOutputsTopDownCoordinatesAndSupportsRoiGating()
+    {
+        if (!SystemInfo.supportsComputeShaders)
+        {
+            Assert.Ignore("Compute shaders are not supported on this test runner.");
+        }
+
+        var shader = UnityEditor.AssetDatabase.LoadAssetAtPath<ComputeShader>(
+            "Assets/Tracking/Shaders/MalletTracker.compute");
+        Assert.That(shader, Is.Not.Null);
+
+        const int width = 64;
+        const int height = 64;
+        var topDownTex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+        var bottomUpTex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+        var buffer = new ComputeBuffer(12, sizeof(uint));
+        try
+        {
+            // 1. Top-down WebCamTexture memory layout on D3D11 (id.y == 0 at top).
+            var topDownPixels = new Color32[width * height];
+            for (int yTop = 4; yTop < 20; yTop++)
+            {
+                for (int x = 10; x < 26; x++)
+                {
+                    topDownPixels[yTop * width + x] = new Color32(40, 235, 40, 255);
+                }
+            }
+
+            for (int yTop = 48; yTop < 56; yTop++)
+            {
+                for (int x = 48; x < 56; x++)
+                {
+                    topDownPixels[yTop * width + x] = new Color32(40, 235, 40, 255);
+                }
+            }
+
+            topDownTex.SetPixels32(topDownPixels);
+            topDownTex.Apply(false, false);
+
+            int kernel = shader.FindKernel("CSMain");
+            buffer.SetData(new uint[12]);
+            shader.SetTexture(kernel, "InputTexture", topDownTex);
+            shader.SetVector("LeftLowerHSV", new Vector3(0.8f, 0.4f, 0.4f));
+            shader.SetVector("LeftUpperHSV", new Vector3(0.95f, 1.0f, 1.0f));
+            shader.SetVector("RightLowerHSV", new Vector3(0.25f, 0.4f, 0.4f));
+            shader.SetVector("RightUpperHSV", new Vector3(0.4f, 1.0f, 1.0f));
+            shader.SetInt("ClockwiseRotation", 0);
+            shader.SetInt("VerticallyMirrored", 0);
+            shader.SetInt("TextureStartsAtTop", 1);
+            shader.SetInt("ConvertLinearToSrgb", QualitySettings.activeColorSpace == ColorSpace.Linear ? 1 : 0);
+            shader.SetVector("LeftRoi", Vector4.zero);
+            shader.SetVector("RightRoi", new Vector4(17.5f, 11.5f, 14.0f, 1.0f));
+            shader.SetBuffer(kernel, "ResultBuffer", buffer);
+
+            shader.Dispatch(kernel, width / 8, height / 8, 1);
+            var results = new uint[12];
+            buffer.GetData(results);
+
+            Assert.That(results[5], Is.EqualTo(320u));
+            Assert.That(results[11], Is.EqualTo(256u));
+            Assert.That(results[9] / (float)results[11], Is.EqualTo(17.5f).Within(0.1f));
+            Assert.That(results[10] / (float)results[11], Is.EqualTo(11.5f).Within(0.1f),
+                "Top half target must remain in top-down Y < 32 without D3D11 vertical inversion.");
+
+            // 2. VerticallyMirrored=1 on top-down layout flips Y=11.5 to Y=51.5.
+            buffer.SetData(new uint[12]);
+            shader.SetInt("VerticallyMirrored", 1);
+            shader.SetVector("RightRoi", new Vector4(17.5f, 51.5f, 14.0f, 1.0f));
+            shader.Dispatch(kernel, width / 8, height / 8, 1);
+            buffer.GetData(results);
+            Assert.That(results[11], Is.EqualTo(256u));
+            Assert.That(results[10] / (float)results[11], Is.EqualTo(51.5f).Within(0.1f));
+
+            // 3. ClockwiseRotation=90 maps (17.5, 11.5) -> (63 - 11.5, 17.5) = (51.5, 17.5).
+            buffer.SetData(new uint[12]);
+            shader.SetInt("VerticallyMirrored", 0);
+            shader.SetInt("ClockwiseRotation", 90);
+            shader.SetVector("RightRoi", new Vector4(51.5f, 17.5f, 14.0f, 1.0f));
+            shader.Dispatch(kernel, width / 8, height / 8, 1);
+            buffer.GetData(results);
+            Assert.That(results[11], Is.EqualTo(256u));
+            Assert.That(results[9] / (float)results[11], Is.EqualTo(51.5f).Within(0.1f));
+            Assert.That(results[10] / (float)results[11], Is.EqualTo(17.5f).Within(0.1f));
+
+            // 4. Bottom-up Texture2D / OpenGL layout (TextureStartsAtTop=0).
+            var bottomUpPixels = new Color32[width * height];
+            for (int yTop = 4; yTop < 20; yTop++)
+            {
+                int texY = height - 1 - yTop;
+                for (int x = 10; x < 26; x++)
+                {
+                    bottomUpPixels[texY * width + x] = new Color32(40, 235, 40, 255);
+                }
+            }
+
+            for (int yTop = 48; yTop < 56; yTop++)
+            {
+                int texY = height - 1 - yTop;
+                for (int x = 48; x < 56; x++)
+                {
+                    bottomUpPixels[texY * width + x] = new Color32(40, 235, 40, 255);
+                }
+            }
+
+            bottomUpTex.SetPixels32(bottomUpPixels);
+            bottomUpTex.Apply(false, false);
+
+            buffer.SetData(new uint[12]);
+            shader.SetTexture(kernel, "InputTexture", bottomUpTex);
+            shader.SetInt("ClockwiseRotation", 0);
+            shader.SetInt("VerticallyMirrored", 0);
+            shader.SetInt("TextureStartsAtTop", 0);
+            shader.SetVector("RightRoi", new Vector4(17.5f, 11.5f, 14.0f, 1.0f));
+            shader.Dispatch(kernel, width / 8, height / 8, 1);
+            buffer.GetData(results);
+            Assert.That(results[5], Is.EqualTo(320u));
+            Assert.That(results[11], Is.EqualTo(256u));
+            Assert.That(results[9] / (float)results[11], Is.EqualTo(17.5f).Within(0.1f));
+            Assert.That(results[10] / (float)results[11], Is.EqualTo(11.5f).Within(0.1f));
+        }
+        finally
+        {
+            buffer.Release();
+            UnityEngine.Object.DestroyImmediate(topDownTex);
+            UnityEngine.Object.DestroyImmediate(bottomUpTex);
+        }
+    }
 }

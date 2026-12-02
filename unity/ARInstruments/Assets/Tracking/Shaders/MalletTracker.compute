@@ -9,16 +9,33 @@ float3 LeftUpperHSV;
 float3 RightLowerHSV;
 float3 RightUpperHSV;
 
-// 方向归一化参数：先应用 VerticallyMirrored，再应用 ClockwiseRotation (0/90/180/270)
+// 方向归一化参数：先按 TextureStartsAtTop 转成 top-down 坐标，再应用 VerticallyMirrored，最后 ClockwiseRotation (0/90/180/270)
 int ClockwiseRotation;
 int VerticallyMirrored;
+int TextureStartsAtTop;
+int ConvertLinearToSrgb;
+
+// 局部 ROI 门控: xy = 上一帧 top-down 质心像素坐标, z = 半径(px), w > 0.5 时启用
+float4 LeftRoi;
+float4 RightRoi;
 
 // 显存数据输出通道
-// [0]=左手X坐标和, [1]=左手Y坐标和, [2]=左手面积像素数
-// [3]=右手X坐标和, [4]=右手Y坐标和, [5]=右手面积像素数
+// [0..2]=左手全图(sumX, sumY, count), [3..5]=右手全图(sumX, sumY, count)
+// [6..8]=左手ROI(sumX, sumY, count),  [9..11]=右手ROI(sumX, sumY, count)
 RWStructuredBuffer<uint> ResultBuffer;
 
-groupshared uint gs_Accum[6];
+groupshared uint gs_Accum[12];
+
+float3 LinearToSrgb(float3 c)
+{
+    c = saturate(c);
+    float3 lo = c * 12.92;
+    float3 hi = 1.055 * pow(max(c, 0.0), 1.0 / 2.4) - 0.055;
+    return saturate(float3(
+        c.r <= 0.0031308 ? lo.r : hi.r,
+        c.g <= 0.0031308 ? lo.g : hi.g,
+        c.b <= 0.0031308 ? lo.b : hi.b));
+}
 
 // RGB 转 HSV 的核心算法 (GPU 极速版)
 float3 RGBtoHSV(float3 c)
@@ -43,28 +60,49 @@ bool MatchHSV(float3 hsv, float3 lower, float3 upper)
 
 uint2 NormalizePixelCoordinates(uint2 rawCoord, uint width, uint height)
 {
-    uint y1 = (VerticallyMirrored != 0) ? (height - 1u - rawCoord.y) : rawCoord.y;
-    int rot = ((ClockwiseRotation % 360) + 360) % 360;
+    uint topY = (TextureStartsAtTop != 0) ? rawCoord.y : (height - 1u - rawCoord.y);
+    uint y1 = (VerticallyMirrored != 0) ? (height - 1u - topY) : topY;
+    int rot = ClockwiseRotation;
+    if (rot < 0)
+    {
+        rot += 360;
+    }
+    else if (rot >= 360)
+    {
+        rot -= 360;
+    }
     if (rot == 90)
     {
-        return uint2(y1, rawCoord.x);
+        return uint2(height - 1u - y1, rawCoord.x);
     }
     if (rot == 180)
     {
-        return uint2(width - 1u - rawCoord.x, y1);
+        return uint2(width - 1u - rawCoord.x, height - 1u - y1);
     }
     if (rot == 270)
     {
-        return uint2(height - 1u - y1, width - 1u - rawCoord.x);
+        return uint2(y1, width - 1u - rawCoord.x);
     }
-    return uint2(rawCoord.x, height - 1u - y1);
+    return uint2(rawCoord.x, y1);
+}
+
+bool IsInsideRoi(uint2 oriented, float4 roi)
+{
+    if (roi.w <= 0.5 || roi.z <= 0.0)
+    {
+        return false;
+    }
+
+    float dx = (float)oriented.x - roi.x;
+    float dy = (float)oriented.y - roi.y;
+    return (dx * dx + dy * dy) <= (roi.z * roi.z);
 }
 
 // 8x8 线程组，每次并发处理 64 个像素
 [numthreads(8, 8, 1)]
 void CSMain(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
 {
-    if (groupIndex < 6)
+    if (groupIndex < 12)
     {
         gs_Accum[groupIndex] = 0;
     }
@@ -76,8 +114,13 @@ void CSMain(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
 
     if (id.x < width && id.y < height)
     {
-        float4 color = InputTexture[id.xy];
-        float3 hsv = RGBtoHSV(color.rgb);
+        float3 rgb = InputTexture[id.xy].rgb;
+        if (ConvertLinearToSrgb != 0)
+        {
+            rgb = LinearToSrgb(rgb);
+        }
+
+        float3 hsv = RGBtoHSV(rgb);
         bool leftMatch = MatchHSV(hsv, LeftLowerHSV, LeftUpperHSV);
         bool rightMatch = MatchHSV(hsv, RightLowerHSV, RightUpperHSV);
 
@@ -90,6 +133,13 @@ void CSMain(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
                 InterlockedAdd(gs_Accum[0], oriented.x);
                 InterlockedAdd(gs_Accum[1], oriented.y);
                 InterlockedAdd(gs_Accum[2], 1);
+
+                if (IsInsideRoi(oriented, LeftRoi))
+                {
+                    InterlockedAdd(gs_Accum[6], oriented.x);
+                    InterlockedAdd(gs_Accum[7], oriented.y);
+                    InterlockedAdd(gs_Accum[8], 1);
+                }
             }
 
             if (rightMatch)
@@ -97,13 +147,20 @@ void CSMain(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
                 InterlockedAdd(gs_Accum[3], oriented.x);
                 InterlockedAdd(gs_Accum[4], oriented.y);
                 InterlockedAdd(gs_Accum[5], 1);
+
+                if (IsInsideRoi(oriented, RightRoi))
+                {
+                    InterlockedAdd(gs_Accum[9], oriented.x);
+                    InterlockedAdd(gs_Accum[10], oriented.y);
+                    InterlockedAdd(gs_Accum[11], 1);
+                }
             }
         }
     }
 
     GroupMemoryBarrierWithGroupSync();
 
-    if (groupIndex < 6 && gs_Accum[groupIndex] > 0)
+    if (groupIndex < 12 && gs_Accum[groupIndex] > 0)
     {
         InterlockedAdd(ResultBuffer[groupIndex], gs_Accum[groupIndex]);
     }

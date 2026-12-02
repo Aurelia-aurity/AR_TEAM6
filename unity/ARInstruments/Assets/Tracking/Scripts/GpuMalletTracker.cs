@@ -15,6 +15,8 @@ public sealed class GpuMalletTracker : MonoBehaviour
     public string cameraId = "primary";
     [Tooltip("Exact device name from Log Available Camera Devices. Empty keeps automatic selection. Applied on startup.")]
     public string cameraDeviceName = "";
+    [Tooltip("Flip vertical tracking polarity if a specific camera driver delivers inverted rows in compute shaders.")]
+    public bool invertVerticalTracking = false;
 
     [Header("Left Mallet (HSV: 0.0 ~ 1.0)")]
     public Vector3 leftLowerHSV = new Vector3(0.8f, 0.4f, 0.4f);
@@ -27,6 +29,8 @@ public sealed class GpuMalletTracker : MonoBehaviour
     [Header("Tracking")]
     [Min(0)]
     public uint minPixelArea = 100;
+    [Min(0f)]
+    public float roiSearchRadiusPixels = 160.0f;
     [Range(0.0f, 1.0f)]
     public float processNoise = 0.05f;
     [Min(0.0001f)]
@@ -44,7 +48,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
     [SerializeField] private float startTimeoutSeconds = 5.0f;
     [SerializeField] private float frameTimeoutSeconds = 2.0f;
 
-    private const int ResultCount = 6;
+    private const int ResultCount = 12;
     private const int ThreadsPerGroup = 8;
     private const int ReadbackSlotCount = 3;
     private const int MalletCount = 2;
@@ -60,6 +64,8 @@ public sealed class GpuMalletTracker : MonoBehaviour
     private readonly Guid[] dispatchSessions = new Guid[ReadbackSlotCount];
     private readonly bool[] hasTrackedSampleHistory = new bool[MalletCount];
     private readonly double[] lastTrackedSampleTimestampMs = new double[MalletCount];
+    private readonly bool[] hasLastCentroid = new bool[MalletCount];
+    private readonly Vector2[] lastCentroids = new Vector2[MalletCount];
     private long filterVersion;
     private long frameSequence;
     private int nextReadbackSlot;
@@ -95,6 +101,10 @@ public sealed class GpuMalletTracker : MonoBehaviour
     private Vector2 defaultPixelMax;
     private double defaultAreaMin;
     private double defaultAreaMax;
+    private Vector3 defaultLeftLowerHSV;
+    private Vector3 defaultLeftUpperHSV;
+    private Vector3 defaultRightLowerHSV;
+    private Vector3 defaultRightUpperHSV;
     private bool hasCustomCalibration;
     private string activeCalibrationDeviceName = string.Empty;
     private Guid activeCalibrationSessionId;
@@ -155,6 +165,10 @@ public sealed class GpuMalletTracker : MonoBehaviour
         defaultPixelMax = pixelMax;
         defaultAreaMin = areaMin;
         defaultAreaMax = areaMax;
+        defaultLeftLowerHSV = leftLowerHSV;
+        defaultLeftUpperHSV = leftUpperHSV;
+        defaultRightLowerHSV = rightLowerHSV;
+        defaultRightUpperHSV = rightUpperHSV;
         defaultCalibrationCaptured = true;
     }
 
@@ -188,6 +202,8 @@ public sealed class GpuMalletTracker : MonoBehaviour
         EnsureReadbackDelegates();
         GameEventBus.OnCalibrationCompleted += ApplyCalibration;
         GameEventBus.OnCalibrationReset += ResetCalibrationToDefaults;
+        GameEventBus.OnMalletColorCalibrationUpdated += ApplyColorCalibration;
+        GameEventBus.OnMalletColorCalibrationReset += ResetColorCalibrationToDefaults;
         shuttingDown = false;
         cameraCalibrationReady = false;
         configuredRawWidth = 0;
@@ -408,6 +424,9 @@ public sealed class GpuMalletTracker : MonoBehaviour
                 clockwiseRotation,
                 verticallyMirrored,
                 preOrientedPixels: true);
+            Debug.Log(
+                $"GpuMalletTracker frame geometry: raw={webCam.width}x{webCam.height}, oriented={orientedWidth}x{orientedHeight}, rot={clockwiseRotation}, vMirror={verticallyMirrored}, uvStartsAtTop={SystemInfo.graphicsUVStartsAtTop}, invertVertical={invertVerticalTracking}.",
+                this);
         }
 
         if (!cameraStreamingPublished)
@@ -445,6 +464,11 @@ public sealed class GpuMalletTracker : MonoBehaviour
         trackerShader.SetVector("RightUpperHSV", rightUpperHSV);
         trackerShader.SetInt("ClockwiseRotation", clockwiseRotation);
         trackerShader.SetInt("VerticallyMirrored", verticallyMirrored ? 1 : 0);
+        bool textureStartsAtTop = SystemInfo.graphicsUVStartsAtTop != invertVerticalTracking;
+        trackerShader.SetInt("TextureStartsAtTop", textureStartsAtTop ? 1 : 0);
+        trackerShader.SetInt("ConvertLinearToSrgb", QualitySettings.activeColorSpace == ColorSpace.Linear ? 1 : 0);
+        trackerShader.SetVector("LeftRoi", BuildRoiVector(0));
+        trackerShader.SetVector("RightRoi", BuildRoiVector(1));
         trackerShader.SetBuffer(kernelIndex, "ResultBuffer", resultBuffer);
 
         int threadGroupsX = Mathf.CeilToInt(webCam.width / (float)ThreadsPerGroup);
@@ -535,22 +559,85 @@ public sealed class GpuMalletTracker : MonoBehaviour
         }
 
         double timestampMs = dispatchTimestamps[slot];
-        MalletState leftState = ProcessSample(
-            0,
+        bool roiActive = roiSearchRadiusPixels > 0.0f;
+        SelectReadbackMetrics(
             resultData[0],
             resultData[1],
             resultData[2],
+            resultData[6],
+            resultData[7],
+            resultData[8],
+            minPixelArea,
+            roiActive && hasLastCentroid[0],
+            out uint leftSumX,
+            out uint leftSumY,
+            out uint leftCount);
+        SelectReadbackMetrics(
+            resultData[3],
+            resultData[4],
+            resultData[5],
+            resultData[9],
+            resultData[10],
+            resultData[11],
+            minPixelArea,
+            roiActive && hasLastCentroid[1],
+            out uint rightSumX,
+            out uint rightSumY,
+            out uint rightCount);
+
+        MalletState leftState = ProcessSample(
+            0,
+            leftSumX,
+            leftSumY,
+            leftCount,
             timestampMs,
             leftFilter);
         MalletState rightState = ProcessSample(
             1,
-            resultData[3],
-            resultData[4],
-            resultData[5],
+            rightSumX,
+            rightSumY,
+            rightCount,
             timestampMs,
             rightFilter);
         leftState.ContextVersion = rightState.ContextVersion = version;
         GameEventBus.OnMalletsTracked?.Invoke(leftState, rightState);
+    }
+
+    internal static void SelectReadbackMetrics(
+        uint fullSumX,
+        uint fullSumY,
+        uint fullCount,
+        uint roiSumX,
+        uint roiSumY,
+        uint roiCount,
+        uint minArea,
+        bool roiEnabled,
+        out uint sumX,
+        out uint sumY,
+        out uint count)
+    {
+        if (roiEnabled && roiCount > minArea)
+        {
+            sumX = roiSumX;
+            sumY = roiSumY;
+            count = roiCount;
+            return;
+        }
+
+        sumX = fullSumX;
+        sumY = fullSumY;
+        count = fullCount;
+    }
+
+    private Vector4 BuildRoiVector(int malletId)
+    {
+        if (roiSearchRadiusPixels <= 0.0f || malletId < 0 || malletId >= MalletCount || !hasLastCentroid[malletId])
+        {
+            return Vector4.zero;
+        }
+
+        Vector2 center = lastCentroids[malletId];
+        return new Vector4(center.x, center.y, roiSearchRadiusPixels, 1.0f);
     }
 
     internal MalletState ProcessSample(
@@ -629,7 +716,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
             return TrackingLostState(malletId, timestampMs);
         }
 
-        RecordTrackedSample(malletId, timestampMs);
+        RecordTrackedSample(malletId, timestampMs, centroid);
         return new MalletState
         {
             MalletId = malletId,
@@ -857,6 +944,8 @@ public sealed class GpuMalletTracker : MonoBehaviour
         playContext = null;
         GameEventBus.OnCalibrationCompleted -= ApplyCalibration;
         GameEventBus.OnCalibrationReset -= ResetCalibrationToDefaults;
+        GameEventBus.OnMalletColorCalibrationUpdated -= ApplyColorCalibration;
+        GameEventBus.OnMalletColorCalibrationReset -= ResetColorCalibrationToDefaults;
         ReleaseResources();
     }
 
@@ -1028,21 +1117,91 @@ public sealed class GpuMalletTracker : MonoBehaviour
         PublishTrackingHistoryBreakForBothMallets();
     }
 
+    public void ApplyColorCalibration(int malletId, Vector3 lowerHsv, Vector3 upperHsv)
+    {
+        EnsureDefaultCalibrationCaptured();
+        if (!IsFiniteVector(lowerHsv) || !IsFiniteVector(upperHsv))
+        {
+            return;
+        }
+
+        Vector3 clampedLower = ClampHsv(lowerHsv);
+        Vector3 clampedUpper = ClampHsv(upperHsv);
+        if (malletId == 0)
+        {
+            leftLowerHSV = clampedLower;
+            leftUpperHSV = clampedUpper;
+            leftFilter.Clear();
+            hasLastCentroid[0] = false;
+            lastCentroids[0] = Vector2.zero;
+        }
+        else if (malletId == 1)
+        {
+            rightLowerHSV = clampedLower;
+            rightUpperHSV = clampedUpper;
+            rightFilter.Clear();
+            hasLastCentroid[1] = false;
+            lastCentroids[1] = Vector2.zero;
+        }
+        else
+        {
+            return;
+        }
+
+        if (hasTrackedSampleHistory[malletId])
+        {
+            double timestampMs = lastTrackedSampleTimestampMs[malletId];
+            hasTrackedSampleHistory[malletId] = false;
+            if (double.IsFinite(timestampMs))
+            {
+                GameEventBus.PublishTrackingLost(malletId, timestampMs);
+            }
+        }
+    }
+
+    public void ResetColorCalibrationToDefaults()
+    {
+        EnsureDefaultCalibrationCaptured();
+        leftLowerHSV = defaultLeftLowerHSV;
+        leftUpperHSV = defaultLeftUpperHSV;
+        rightLowerHSV = defaultRightLowerHSV;
+        rightUpperHSV = defaultRightUpperHSV;
+        leftFilter.Clear();
+        rightFilter.Clear();
+        for (int i = 0; i < MalletCount; i++)
+        {
+            hasLastCentroid[i] = false;
+            lastCentroids[i] = Vector2.zero;
+        }
+
+        PublishTrackingHistoryBreakForBothMallets();
+    }
+
+    private static bool IsFiniteVector(Vector3 value) =>
+        float.IsFinite(value.x) && float.IsFinite(value.y) && float.IsFinite(value.z);
+
+    private static Vector3 ClampHsv(Vector3 hsv) =>
+        new Vector3(Mathf.Clamp01(hsv.x), Mathf.Clamp01(hsv.y), Mathf.Clamp01(hsv.z));
+
     private void ClearTrackedSampleHistory()
     {
         for (int i = 0; i < MalletCount; i++)
         {
             hasTrackedSampleHistory[i] = false;
             lastTrackedSampleTimestampMs[i] = 0.0;
+            hasLastCentroid[i] = false;
+            lastCentroids[i] = Vector2.zero;
         }
     }
 
-    private void RecordTrackedSample(int malletId, double timestampMs)
+    private void RecordTrackedSample(int malletId, double timestampMs, Vector2 centroid)
     {
         if (malletId >= 0 && malletId < MalletCount && double.IsFinite(timestampMs))
         {
             hasTrackedSampleHistory[malletId] = true;
             lastTrackedSampleTimestampMs[malletId] = timestampMs;
+            hasLastCentroid[malletId] = true;
+            lastCentroids[malletId] = centroid;
         }
     }
 
@@ -1051,6 +1210,8 @@ public sealed class GpuMalletTracker : MonoBehaviour
         if (malletId >= 0 && malletId < MalletCount)
         {
             hasTrackedSampleHistory[malletId] = false;
+            hasLastCentroid[malletId] = false;
+            lastCentroids[malletId] = Vector2.zero;
         }
 
         GameEventBus.PublishTrackingLost(malletId, timestampMs);

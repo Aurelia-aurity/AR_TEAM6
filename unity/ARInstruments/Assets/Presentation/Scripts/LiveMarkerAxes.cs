@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -46,13 +47,123 @@ public sealed class LiveMarkerAxes : MaskableGraphic
         public Vector3 Origin, HeadDirection, TableNormal;
         public Vector4 Intrinsics;
         public readonly float[] Distortion = new float[5];
+        public float ReprojectionErrorPx;
     }
+
+    internal sealed class MarkerPoseStabilizer
+    {
+        public const int DefaultWindowSize = 12;
+        public const double MaxSampleAgeSeconds = 1.5;
+        public const float MoveResetDistanceMeters = 0.15f;
+
+        private readonly List<(double time, Observation obs)> window = new List<(double, Observation)>(DefaultWindowSize);
+        private readonly List<float> scratch = new List<float>(DefaultWindowSize);
+
+        public int Count => window.Count;
+        public float LatestReprojectionErrorPx { get; private set; }
+
+        public void Reset()
+        {
+            window.Clear();
+            LatestReprojectionErrorPx = 0.0f;
+        }
+
+        public Observation PushAndStabilize(Observation sample, double timeSeconds)
+        {
+            if (sample == null)
+            {
+                return null;
+            }
+
+            if (window.Count > 0)
+            {
+                Vector3 previous = window[window.Count - 1].obs.Origin;
+                if (Vector3.Distance(previous, sample.Origin) > MoveResetDistanceMeters)
+                {
+                    window.Clear();
+                }
+            }
+
+            for (int i = window.Count - 1; i >= 0; i--)
+            {
+                if (timeSeconds - window[i].time > MaxSampleAgeSeconds)
+                {
+                    window.RemoveAt(i);
+                }
+            }
+
+            window.Add((timeSeconds, sample));
+            while (window.Count > DefaultWindowSize)
+            {
+                window.RemoveAt(0);
+            }
+
+            LatestReprojectionErrorPx = sample.ReprojectionErrorPx;
+            var stabilized = new Observation
+            {
+                FrameSize = sample.FrameSize,
+                Intrinsics = sample.Intrinsics,
+                ReprojectionErrorPx = sample.ReprojectionErrorPx,
+                Origin = new Vector3(
+                    Median(o => o.Origin.x),
+                    Median(o => o.Origin.y),
+                    Median(o => o.Origin.z))
+            };
+            Array.Copy(sample.Distortion, stabilized.Distortion, sample.Distortion.Length);
+
+            for (int p = 0; p < stabilized.Points.Length; p++)
+            {
+                int index = p;
+                stabilized.Points[p] = new Vector2(
+                    Median(o => o.Points[index].x),
+                    Median(o => o.Points[index].y));
+            }
+
+            Vector3 normalSum = Vector3.zero;
+            Vector3 headSum = Vector3.zero;
+            for (int i = 0; i < window.Count; i++)
+            {
+                normalSum += window[i].obs.TableNormal.normalized;
+                headSum += window[i].obs.HeadDirection.normalized;
+            }
+
+            Vector3 up = normalSum.sqrMagnitude > 1e-8f ? normalSum.normalized : sample.TableNormal.normalized;
+            Vector3 orthoHead = headSum - Vector3.Dot(headSum, up) * up;
+            Vector3 head = orthoHead.sqrMagnitude > 1e-8f ? orthoHead.normalized : sample.HeadDirection.normalized;
+            stabilized.TableNormal = up;
+            stabilized.HeadDirection = head;
+            return stabilized;
+        }
+
+        private float Median(Func<Observation, float> selector)
+        {
+            scratch.Clear();
+            for (int i = 0; i < window.Count; i++)
+            {
+                scratch.Add(selector(window[i].obs));
+            }
+
+            scratch.Sort();
+            int n = scratch.Count;
+            if ((n & 1) == 1)
+            {
+                return scratch[n / 2];
+            }
+
+            return 0.5f * (scratch[n / 2 - 1] + scratch[n / 2]);
+        }
+    }
+
     internal event Action PlacementLost;
     internal PlayContextSnapshot Snapshot(long version) => instrument != null && instrument.isActiveAndEnabled
         ? instrument.Snapshot(version, session, (InstrumentType)selectedInstrument) : null;
     public bool PlacementConfirmed { get; private set; }
     public bool CanConfirm => instrument != null && instrument.isActiveAndEnabled
         && points != null && Time.realtimeSinceStartupAsDouble < visibleUntil;
+    public int StableSampleCount => stabilizer.Count;
+    public float LastReprojectionErrorPx => stabilizer.LatestReprojectionErrorPx;
+
+    private readonly MarkerPoseStabilizer stabilizer = new MarkerPoseStabilizer();
 
     public void TogglePlacement()
     {
@@ -252,6 +363,7 @@ public sealed class LiveMarkerAxes : MaskableGraphic
         result.TableNormal = ReadCameraVector(reader);
         result.Intrinsics = new Vector4(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
         for (int i = 0; i < result.Distortion.Length; i++) result.Distortion[i] = reader.ReadSingle();
+        result.ReprojectionErrorPx = reader.ReadSingle();
         return result;
     }
 
@@ -264,6 +376,8 @@ public sealed class LiveMarkerAxes : MaskableGraphic
             {
                 var result = pending.GetAwaiter().GetResult();
                 if (discardPending || now >= requestedAt + .4) result = null;
+                if (result != null)
+                    result = stabilizer.PushAndStabilize(result, now);
                 points = result?.Points;
                 if (!PlacementConfirmed && instrument != null) instrument.Present(result);
                 visibleUntil = requestedAt + .4;
@@ -289,6 +403,7 @@ public sealed class LiveMarkerAxes : MaskableGraphic
         if (PlacementConfirmed) PlacementLost?.Invoke();
         PlacementConfirmed = false;
         discardPending = true;
+        stabilizer.Reset();
         points = null;
         if (instrument != null) instrument.Present(null);
         SetVerticesDirty();
