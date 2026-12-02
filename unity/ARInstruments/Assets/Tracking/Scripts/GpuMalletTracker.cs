@@ -605,7 +605,9 @@ public sealed class GpuMalletTracker : MonoBehaviour
             return TrackingLostState(malletId, timestampMs);
         }
 
-        float confidence = coordinateMapper.ComputeConfidence(pixelCount, minPixelArea);
+        float confidence = hasLiveContext
+            ? ComputeLiveContextConfidence(pixelCount, minPixelArea, coordinateMapper.AreaMax)
+            : coordinateMapper.ComputeConfidence(pixelCount, minPixelArea);
         if (!float.IsFinite(confidence) || confidence <= 0.0f)
         {
             filter.Clear();
@@ -638,6 +640,20 @@ public sealed class GpuMalletTracker : MonoBehaviour
         };
     }
 
+    private static float ComputeLiveContextConfidence(uint pixelCount, uint minArea, double referenceAreaMax)
+    {
+        if (pixelCount <= minArea)
+        {
+            return 0.0f;
+        }
+
+        double referenceSpan = double.IsFinite(referenceAreaMax) && referenceAreaMax > minArea
+            ? referenceAreaMax - minArea
+            : 1000.0;
+        float ratio = Mathf.Clamp01((float)((pixelCount - minArea) / referenceSpan));
+        return Mathf.Clamp(0.2f + 0.8f * ratio, 0.2f, 1.0f);
+    }
+
     internal MalletState ProcessLeftSampleForTesting(
         uint sumX,
         uint sumY,
@@ -656,6 +672,11 @@ public sealed class GpuMalletTracker : MonoBehaviour
     {
         EnsureMapperInitializedForTesting();
         return ProcessSample(1, sumX, sumY, pixelCount, timestampMs, rightFilter);
+    }
+
+    internal void SetPlayContextForTesting(PlayContextSnapshot context)
+    {
+        playContext = context;
     }
 
     internal void ConfigureMapperForTesting(
