@@ -15,7 +15,8 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
     private const string LeftUpperPrefKey = "ARInstruments.MalletColor.LeftUpper";
     private const string RightLowerPrefKey = "ARInstruments.MalletColor.RightLower";
     private const string RightUpperPrefKey = "ARInstruments.MalletColor.RightUpper";
-    private const int SampleRadiusPixels = 5;
+    private const int SampleRadiusPixels = 3;
+    private const int CoreRadiusPixels = 1;
 
     public bool PersistCalibration { get; set; } = true;
 
@@ -32,8 +33,15 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
     private int pendingMalletId = -1;
     private uint leftAreaPixels;
     private uint rightAreaPixels;
+    private MalletTrackingMode leftMode = MalletTrackingMode.Lost;
+    private MalletTrackingMode rightMode = MalletTrackingMode.Lost;
     private double leftTimestampMs = double.NegativeInfinity;
     private double rightTimestampMs = double.NegativeInfinity;
+    private bool hasLastPickedHsv;
+    private int lastPickedMalletId = -1;
+    private Vector3 lastPickedLowerHsv;
+    private Vector3 lastPickedUpperHsv;
+    private bool diagnosticDirty = true;
 
     private GameObject toolbarRoot;
     private GameObject pickOverlay;
@@ -71,6 +79,9 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
     {
         GameEventBus.OnRawMalletSample += OnRawMalletSample;
         GameEventBus.OnTrackingLostAt += OnTrackingLostAt;
+        GameEventBus.OnMalletTrackingDiagnostic += OnMalletTrackingDiagnostic;
+        GameEventBus.OnMalletColorCalibrationUpdated += OnMalletColorCalibrationUpdated;
+        GameEventBus.OnMalletColorCalibrationReset += OnMalletColorCalibrationReset;
         BindControlState();
         ApplySavedCalibrationIfAny();
         RefreshUi();
@@ -80,6 +91,9 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
     {
         GameEventBus.OnRawMalletSample -= OnRawMalletSample;
         GameEventBus.OnTrackingLostAt -= OnTrackingLostAt;
+        GameEventBus.OnMalletTrackingDiagnostic -= OnMalletTrackingDiagnostic;
+        GameEventBus.OnMalletColorCalibrationUpdated -= OnMalletColorCalibrationUpdated;
+        GameEventBus.OnMalletColorCalibrationReset -= OnMalletColorCalibrationReset;
         UnbindControlState();
         latestTexture = null;
         CancelPicking();
@@ -100,7 +114,7 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
 
     private void Update()
     {
-        if (toolbarRoot != null && toolbarRoot.activeSelf)
+        if (toolbarRoot != null && toolbarRoot.activeSelf && (diagnosticDirty || markerAxes != null))
         {
             RefreshDiagnosticText();
         }
@@ -144,11 +158,21 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
         {
             leftTimestampMs = sample.TimestampMs;
             leftAreaPixels = sample.PixelArea;
+            if (leftMode == MalletTrackingMode.Lost)
+            {
+                leftMode = MalletTrackingMode.Full;
+            }
+            diagnosticDirty = true;
         }
         else if (sample.MalletId == 1 && sample.TimestampMs >= rightTimestampMs)
         {
             rightTimestampMs = sample.TimestampMs;
             rightAreaPixels = sample.PixelArea;
+            if (rightMode == MalletTrackingMode.Lost)
+            {
+                rightMode = MalletTrackingMode.Full;
+            }
+            diagnosticDirty = true;
         }
     }
 
@@ -163,12 +187,66 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
         {
             leftTimestampMs = timestampMs;
             leftAreaPixels = 0;
+            if (leftMode != MalletTrackingMode.Oversize)
+            {
+                leftMode = MalletTrackingMode.Lost;
+            }
+            diagnosticDirty = true;
         }
         else if (malletId == 1 && timestampMs >= rightTimestampMs)
         {
             rightTimestampMs = timestampMs;
             rightAreaPixels = 0;
+            if (rightMode != MalletTrackingMode.Oversize)
+            {
+                rightMode = MalletTrackingMode.Lost;
+            }
+            diagnosticDirty = true;
         }
+    }
+
+    private void OnMalletTrackingDiagnostic(MalletTrackingDiagnostic diag)
+    {
+        if (double.IsNaN(diag.TimestampMs) || double.IsInfinity(diag.TimestampMs))
+        {
+            return;
+        }
+
+        if (diag.MalletId == 0 && diag.TimestampMs >= leftTimestampMs)
+        {
+            leftTimestampMs = diag.TimestampMs;
+            leftAreaPixels = diag.PixelCount;
+            leftMode = diag.Mode;
+            diagnosticDirty = true;
+        }
+        else if (diag.MalletId == 1 && diag.TimestampMs >= rightTimestampMs)
+        {
+            rightTimestampMs = diag.TimestampMs;
+            rightAreaPixels = diag.PixelCount;
+            rightMode = diag.Mode;
+            diagnosticDirty = true;
+        }
+    }
+
+    private void OnMalletColorCalibrationUpdated(int malletId, Vector3 lowerHsv, Vector3 upperHsv)
+    {
+        if (malletId != 0 && malletId != 1)
+        {
+            return;
+        }
+
+        hasLastPickedHsv = true;
+        lastPickedMalletId = malletId;
+        lastPickedLowerHsv = lowerHsv;
+        lastPickedUpperHsv = upperHsv;
+        diagnosticDirty = true;
+    }
+
+    private void OnMalletColorCalibrationReset()
+    {
+        hasLastPickedHsv = false;
+        lastPickedMalletId = -1;
+        diagnosticDirty = true;
     }
 
     public void BeginPickLeft() => TogglePicking(0);
@@ -223,16 +301,16 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
             return;
         }
 
-        if (display == null || display.VideoImageRect == null || latestTexture == null)
+        if (display == null || display.ViewportRect == null || latestTexture == null)
         {
             CancelPicking();
             RefreshUi();
             return;
         }
 
-        RectTransform rectTransform = display.VideoImageRect;
+        RectTransform viewportRect = display.ViewportRect;
         if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
-            rectTransform,
+            viewportRect,
             eventData.position,
             eventData.pressEventCamera,
             out Vector2 localPoint))
@@ -240,28 +318,40 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
             return;
         }
 
-        Rect rect = rectTransform.rect;
+        Rect rect = viewportRect.rect;
         if (rect.width <= 0f || rect.height <= 0f)
         {
             return;
         }
 
-        float u = Mathf.InverseLerp(rect.xMin, rect.xMax, localPoint.x);
-        float v = Mathf.InverseLerp(rect.yMin, rect.yMax, localPoint.y);
-        if (u < 0f || u > 1f || v < 0f || v > 1f)
+        float viewportU = Mathf.InverseLerp(rect.xMin, rect.xMax, localPoint.x);
+        float viewportV = Mathf.InverseLerp(rect.yMin, rect.yMax, localPoint.y);
+        if (viewportU < 0f || viewportU > 1f || viewportV < 0f || viewportV > 1f)
         {
             return;
         }
 
-        float texV = latestVerticallyMirrored ? (1f - v) : v;
-        if (!TrySampleRegion(latestTexture, u, texV, out Color32[] region))
+        if (!TryMapViewportToTextureUv(
+            viewportU,
+            viewportV,
+            display.MirrorEnabled,
+            latestRotation,
+            latestVerticallyMirrored,
+            out float texU,
+            out float texV))
+        {
+            return;
+        }
+
+        if (!TrySampleRegion(latestTexture, texU, texV, out Color32[] region, out Color32[] coreRegion))
         {
             CancelPicking();
             RefreshUi();
             return;
         }
 
-        if (TryComputeHsvThresholdFromColors(region, out Vector3 lower, out Vector3 upper))
+        Color32[] filteredRegion = FilterOutlierColors(region, coreRegion);
+        if (TryComputeHsvThresholdFromColors(filteredRegion, out Vector3 lower, out Vector3 upper))
         {
             int targetMallet = pendingMalletId;
             CancelPicking();
@@ -275,9 +365,73 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
         RefreshUi();
     }
 
-    private bool TrySampleRegion(Texture texture, float normU, float normV, out Color32[] region)
+    /// <summary>
+    /// Inverse-maps normalized viewport coordinates (0,0 = bottom-left, 1,1 = top-right of displayed video)
+    /// into raw Unity texture UV coordinates (0,0 = bottom-left of GetPixels32 buffer), undoing
+    /// CameraDisplayView's MirrorRoot horizontal flip, clockwise rotation (0/90/180/270), and uvRect vertical mirror.
+    /// </summary>
+    internal static bool TryMapViewportToTextureUv(
+        float viewportU,
+        float viewportV,
+        bool horizontalMirrored,
+        int clockwiseRotation,
+        bool verticallyMirrored,
+        out float texU,
+        out float texV)
+    {
+        texU = 0f;
+        texV = 0f;
+        if (!float.IsFinite(viewportU) || !float.IsFinite(viewportV)
+            || viewportU < 0f || viewportU > 1f || viewportV < 0f || viewportV > 1f)
+        {
+            return false;
+        }
+
+        if (clockwiseRotation % 90 != 0)
+        {
+            return false;
+        }
+
+        float x1 = horizontalMirrored ? (1f - viewportU) : viewportU;
+        float y1 = viewportV;
+
+        int rot = ((clockwiseRotation % 360) + 360) % 360;
+        float imgU;
+        float imgV;
+        switch (rot)
+        {
+            case 90:
+                imgU = 1f - y1;
+                imgV = x1;
+                break;
+            case 180:
+                imgU = 1f - x1;
+                imgV = 1f - y1;
+                break;
+            case 270:
+                imgU = y1;
+                imgV = 1f - x1;
+                break;
+            default:
+                imgU = x1;
+                imgV = y1;
+                break;
+        }
+
+        texU = Mathf.Clamp01(imgU);
+        texV = Mathf.Clamp01(verticallyMirrored ? (1f - imgV) : imgV);
+        return true;
+    }
+
+    private bool TrySampleRegion(
+        Texture texture,
+        float normU,
+        float normV,
+        out Color32[] region,
+        out Color32[] coreRegion)
     {
         region = null;
+        coreRegion = null;
         int width = texture.width;
         int height = texture.height;
         if (width <= 0 || height <= 0)
@@ -311,17 +465,103 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
         int maxY = Mathf.Min(height - 1, cy + SampleRadiusPixels);
 
         var list = new List<Color32>((maxX - minX + 1) * (maxY - minY + 1));
+        var coreList = new List<Color32>((CoreRadiusPixels * 2 + 1) * (CoreRadiusPixels * 2 + 1));
         for (int y = minY; y <= maxY; y++)
         {
             int row = y * width;
+            bool inCoreY = Math.Abs(y - cy) <= CoreRadiusPixels;
             for (int x = minX; x <= maxX; x++)
             {
-                list.Add(pixelBuffer[row + x]);
+                Color32 c = pixelBuffer[row + x];
+                list.Add(c);
+                if (inCoreY && Math.Abs(x - cx) <= CoreRadiusPixels)
+                {
+                    coreList.Add(c);
+                }
             }
         }
 
         region = list.ToArray();
+        coreRegion = coreList.Count > 0 ? coreList.ToArray() : region;
         return region.Length > 0;
+    }
+
+    /// <summary>
+    /// Rejects background outlier pixels (such as low-saturation gray/white/skin background around a thin mallet tip)
+    /// by comparing the outer patch against the dominant chromaticity of the inner 3x3 core.
+    /// </summary>
+    internal static Color32[] FilterOutlierColors(Color32[] samples, Color32[] coreSamples)
+    {
+        if (samples == null || samples.Length == 0)
+        {
+            return samples;
+        }
+
+        Color32[] reference = (coreSamples != null && coreSamples.Length > 0) ? coreSamples : samples;
+        var coreSats = new List<float>(reference.Length);
+        var coreVals = new List<float>(reference.Length);
+        double sinSum = 0.0;
+        double cosSum = 0.0;
+
+        for (int i = 0; i < reference.Length; i++)
+        {
+            Color.RGBToHSV(reference[i], out float h, out float s, out float v);
+            coreSats.Add(s);
+            coreVals.Add(v);
+            float weight = Mathf.Max(0.05f, s * v);
+            double rad = h * Math.PI * 2.0;
+            sinSum += Math.Sin(rad) * weight;
+            cosSum += Math.Cos(rad) * weight;
+        }
+
+        coreSats.Sort();
+        coreVals.Sort();
+        float coreMedianS = Percentile(coreSats, 0.5f);
+        float coreMedianV = Percentile(coreVals, 0.5f);
+        double meanAngle = Math.Atan2(sinSum, cosSum);
+        if (meanAngle < 0.0)
+        {
+            meanAngle += Math.PI * 2.0;
+        }
+        float coreMeanHue = (float)(meanAngle / (Math.PI * 2.0));
+
+        bool coreIsChromatic = coreMedianS >= 0.22f;
+        float minSat = coreIsChromatic ? Mathf.Max(0.18f, coreMedianS * 0.55f) : 0.0f;
+        float minVal = Mathf.Max(0.15f, coreMedianV * 0.45f);
+        const float maxHueDelta = 0.12f;
+
+        var kept = new List<Color32>(samples.Length);
+        for (int i = 0; i < samples.Length; i++)
+        {
+            Color.RGBToHSV(samples[i], out float h, out float s, out float v);
+            if (s < minSat || v < minVal)
+            {
+                continue;
+            }
+
+            if (coreIsChromatic)
+            {
+                float d = Mathf.Abs(h - coreMeanHue);
+                if (d > 0.5f)
+                {
+                    d = 1.0f - d;
+                }
+
+                if (d > maxHueDelta)
+                {
+                    continue;
+                }
+            }
+
+            kept.Add(samples[i]);
+        }
+
+        if (kept.Count >= 5)
+        {
+            return kept.ToArray();
+        }
+
+        return reference;
     }
 
     private void ApplyAndPublish(int malletId, Vector3 lower, Vector3 upper)
@@ -477,6 +717,21 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
         RefreshDiagnosticText();
     }
 
+    private static string FormatModeTag(MalletTrackingMode mode)
+    {
+        switch (mode)
+        {
+            case MalletTrackingMode.Roi:
+                return "ROI";
+            case MalletTrackingMode.Full:
+                return "FULL";
+            case MalletTrackingMode.Oversize:
+                return "OVERSIZE";
+            default:
+                return "LOST";
+        }
+    }
+
     private void RefreshDiagnosticText()
     {
         if (diagnosticLabel == null)
@@ -484,14 +739,22 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
             return;
         }
 
-        if (markerAxes != null)
+        diagnosticDirty = false;
+        string leftTag = FormatModeTag(leftMode);
+        string rightTag = FormatModeTag(rightMode);
+        string line1 = markerAxes != null
+            ? $"L:{leftAreaPixels}px[{leftTag}] R:{rightAreaPixels}px[{rightTag}] | 마커:{markerAxes.StableSampleCount}/{LiveMarkerAxes.MarkerPoseStabilizer.DefaultWindowSize} ({markerAxes.LastReprojectionErrorPx:F2}px)"
+            : $"L:{leftAreaPixels}px[{leftTag}] R:{rightAreaPixels}px[{rightTag}]";
+
+        if (hasLastPickedHsv)
         {
+            string side = lastPickedMalletId == 0 ? "L" : "R";
             diagnosticLabel.text =
-                $"L:{leftAreaPixels}px R:{rightAreaPixels}px | 마커:{markerAxes.StableSampleCount}/{LiveMarkerAxes.MarkerPoseStabilizer.DefaultWindowSize} ({markerAxes.LastReprojectionErrorPx:F2}px)";
+                $"{line1}\n{side} HSV: H[{lastPickedLowerHsv.x:F2}..{lastPickedUpperHsv.x:F2}] S>={lastPickedLowerHsv.y:F2} V>={lastPickedLowerHsv.z:F2}";
         }
         else
         {
-            diagnosticLabel.text = $"L:{leftAreaPixels}px R:{rightAreaPixels}px";
+            diagnosticLabel.text = line1;
         }
     }
 
@@ -541,17 +804,17 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
         var barRect = (RectTransform)barGo.transform;
         barRect.anchorMin = barRect.anchorMax = barRect.pivot = new Vector2(1f, 1f);
         barRect.anchoredPosition = new Vector2(-16f, -12f);
-        barRect.sizeDelta = new Vector2(436f, 58f);
+        barRect.sizeDelta = new Vector2(520f, 76f);
         barGo.GetComponent<Image>().color = new Color32(18, 27, 39, 230);
         toolbarRoot = canvasGo;
 
-        Button leftBtn = CreateButton("PickLeftColor", barRect, "왼채 색 선택", new Vector2(8f, -6f), new Vector2(132f, 26f), out leftButtonLabel);
+        Button leftBtn = CreateButton("PickLeftColor", barRect, "왼채 색 선택", new Vector2(8f, -6f), new Vector2(160f, 26f), out leftButtonLabel);
         leftBtn.onClick.AddListener(BeginPickLeft);
 
-        Button rightBtn = CreateButton("PickRightColor", barRect, "오른채 색 선택", new Vector2(146f, -6f), new Vector2(138f, 26f), out rightButtonLabel);
+        Button rightBtn = CreateButton("PickRightColor", barRect, "오른채 색 선택", new Vector2(174f, -6f), new Vector2(166f, 26f), out rightButtonLabel);
         rightBtn.onClick.AddListener(BeginPickRight);
 
-        Button resetBtn = CreateButton("ResetMalletColor", barRect, "기본색 복원", new Vector2(290f, -6f), new Vector2(138f, 26f), out _);
+        Button resetBtn = CreateButton("ResetMalletColor", barRect, "기본색 복원", new Vector2(346f, -6f), new Vector2(166f, 26f), out _);
         resetBtn.onClick.AddListener(ResetColorsToDefault);
 
         var diagGo = new GameObject("DiagnosticText", typeof(RectTransform), typeof(Text));
@@ -559,12 +822,12 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
         var diagRect = (RectTransform)diagGo.transform;
         diagRect.anchorMin = diagRect.anchorMax = diagRect.pivot = new Vector2(0f, 1f);
         diagRect.anchoredPosition = new Vector2(10f, -35f);
-        diagRect.sizeDelta = new Vector2(416f, 20f);
+        diagRect.sizeDelta = new Vector2(500f, 36f);
         diagnosticLabel = diagGo.GetComponent<Text>();
         diagnosticLabel.font = ownedFont;
-        diagnosticLabel.fontSize = 12;
+        diagnosticLabel.fontSize = 11;
         diagnosticLabel.color = new Color32(188, 212, 232, 255);
-        diagnosticLabel.alignment = TextAnchor.MiddleLeft;
+        diagnosticLabel.alignment = TextAnchor.UpperLeft;
         diagnosticLabel.raycastTarget = false;
     }
 

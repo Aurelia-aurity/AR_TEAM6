@@ -15,6 +15,17 @@ def _reprojection_rmse(object_points, image_points, rvec, tvec, matrix, distorti
     return float(np.sqrt(np.mean(np.sum(diff * diff, axis=1))))
 
 
+def _is_pose_outlier(prev_normal, prev_tvec, normal, tvec, rmse, max_reproj_error_px, rejected_streak):
+    """Reject sudden normal-flip or pose-jump spikes when accompanied by elevated reprojection error."""
+    if prev_normal is None or prev_tvec is None or rejected_streak >= 3:
+        return False
+    cos_angle = float(np.clip(np.dot(prev_normal, normal), -1.0, 1.0))
+    angle_deg = float(np.degrees(np.arccos(cos_angle)))
+    pos_jump_m = float(np.linalg.norm(tvec - prev_tvec))
+    elevated_error = rmse > (max_reproj_error_px * 0.45)
+    return (angle_deg > 35.0 or pos_jump_m > 0.25) and elevated_error
+
+
 def _build_packet(axes, rvec, tvec, basis, matrix, distortion, reproj_rmse):
     pixels, _ = cv2.projectPoints(axes, rvec, tvec, matrix, distortion)
     if not np.isfinite(pixels).all():
@@ -70,11 +81,17 @@ def main():
         if squares_x < 3 or squares_y < 3 or square_m <= 0 or marker_m <= 0 or marker_m >= square_m:
             raise ValueError("Invalid ChArUco placement_board configuration.")
         board = cv2.aruco.CharucoBoard((squares_x, squares_y), square_m, marker_m, dictionary)
-        charuco_detector = cv2.aruco.CharucoDetector(board)
+        charuco_params = cv2.aruco.CharucoParameters()
+        detector_params = cv2.aruco.DetectorParameters()
+        detector_params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+        charuco_detector = cv2.aruco.CharucoDetector(board, charuco_params, detector_params)
         center_x = squares_x * square_m * 0.5
         center_y = squares_y * square_m * 0.5
         axis_len = min(center_x, center_y, 0.05)
         axes = np.array([[0, 0, 0], [axis_len, 0, 0], [0, axis_len, 0], [0, 0, axis_len]])
+        prev_normal = None
+        prev_tvec = None
+        rejected_streak = 0
 
         while True:
             raw = sys.stdin.buffer.read(width * height)
@@ -94,13 +111,21 @@ def main():
                     )
                     if ok:
                         basis, _ = cv2.Rodrigues(rvec)
-                        transformed_z = (centered @ basis.T + tvec.ravel())[:, 2]
-                        if np.all(transformed_z > 0) and np.dot(basis[:, 2], tvec.ravel()) < 0:
+                        tvec_flat = tvec.ravel()
+                        transformed_z = (centered @ basis.T + tvec_flat)[:, 2]
+                        if np.all(transformed_z > 0) and np.dot(basis[:, 2], tvec_flat) < 0:
                             rmse = _reprojection_rmse(centered, img_pts, rvec, tvec, matrix, distortion)
                             if rmse <= max_reproj_error_px:
-                                built = _build_packet(axes, rvec, tvec, basis, matrix, distortion, rmse)
-                                if built is not None:
-                                    reply = built
+                                normal = basis[:, 2]
+                                if _is_pose_outlier(prev_normal, prev_tvec, normal, tvec_flat, rmse, max_reproj_error_px, rejected_streak):
+                                    rejected_streak += 1
+                                else:
+                                    built = _build_packet(axes, rvec, tvec, basis, matrix, distortion, rmse)
+                                    if built is not None:
+                                        prev_normal = normal.copy()
+                                        prev_tvec = tvec_flat.copy()
+                                        rejected_streak = 0
+                                        reply = built
             sys.stdout.buffer.write(reply)
             sys.stdout.buffer.flush()
         return
@@ -114,6 +139,9 @@ def main():
     params = cv2.aruco.DetectorParameters()
     params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
     detector = cv2.aruco.ArucoDetector(dictionary, params)
+    prev_normal = None
+    prev_tvec = None
+    rejected_streak = 0
     while True:
         raw = sys.stdin.buffer.read(width * height)
         if len(raw) != width * height:
@@ -128,17 +156,25 @@ def main():
                 square, observed, matrix, distortion, flags=cv2.SOLVEPNP_IPPE_SQUARE)
             for rotation, translation in zip(rotations, translations):
                 basis, _ = cv2.Rodrigues(rotation)
-                if not np.all((square @ basis.T + translation.ravel())[:, 2] > 0):
+                tvec_flat = translation.ravel()
+                if not np.all((square @ basis.T + tvec_flat)[:, 2] > 0):
                     continue
-                if np.dot(basis[:, 2], translation.ravel()) >= 0:
+                if np.dot(basis[:, 2], tvec_flat) >= 0:
                     continue
                 rmse = _reprojection_rmse(square, observed, rotation, translation, matrix, distortion)
                 if rmse > max_reproj_error_px:
+                    continue
+                normal = basis[:, 2]
+                if _is_pose_outlier(prev_normal, prev_tvec, normal, tvec_flat, rmse, max_reproj_error_px, rejected_streak):
+                    rejected_streak += 1
                     continue
                 built = _build_packet(axes, rotation, translation, basis, matrix, distortion, rmse)
                 if built is not None:
                     # Same observation drives both the debug axes and the instrument.
                     # Camera-space marker origin, printed +Y (head A), +Z (table normal).
+                    prev_normal = normal.copy()
+                    prev_tvec = tvec_flat.copy()
+                    rejected_streak = 0
                     reply = built
                     break
         sys.stdout.buffer.write(reply)

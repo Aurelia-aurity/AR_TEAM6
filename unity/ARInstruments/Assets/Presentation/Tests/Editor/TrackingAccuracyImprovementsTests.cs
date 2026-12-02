@@ -115,6 +115,66 @@ public sealed class TrackingAccuracyImprovementsTests
         }
     }
 
+    [TestCase(0.2f, 0.8f, false, 0, false, 0.2f, 0.8f)]
+    [TestCase(0.2f, 0.8f, true, 0, false, 0.8f, 0.8f)]
+    [TestCase(0.2f, 0.8f, false, 0, true, 0.2f, 0.2f)]
+    [TestCase(1.0f, 1.0f, false, 90, false, 0.0f, 1.0f)]
+    [TestCase(0.0f, 0.0f, false, 270, false, 0.0f, 1.0f)]
+    [TestCase(0.25f, 0.75f, false, 180, false, 0.75f, 0.25f)]
+    [TestCase(0.25f, 0.75f, true, 90, true, 0.25f, 0.25f)]
+    public void ColorPickerInverseMapsViewportToTextureUvAcrossRotationsAndMirrors(
+        float viewportU,
+        float viewportV,
+        bool horizontalMirrored,
+        int clockwiseRotation,
+        bool verticallyMirrored,
+        float expectedTexU,
+        float expectedTexV)
+    {
+        bool ok = MalletColorPickerController.TryMapViewportToTextureUv(
+            viewportU,
+            viewportV,
+            horizontalMirrored,
+            clockwiseRotation,
+            verticallyMirrored,
+            out float texU,
+            out float texV);
+
+        Assert.That(ok, Is.True);
+        Assert.That(texU, Is.EqualTo(expectedTexU).Within(0.001f));
+        Assert.That(texV, Is.EqualTo(expectedTexV).Within(0.001f));
+    }
+
+    [Test]
+    public void ColorPickerOutlierFilterRemovesLowSaturationBackgroundAroundThinTip()
+    {
+        // 3x3 core is vivid green mallet tip; outer ring has many gray/beige background pixels.
+        var core = new Color32[9];
+        for (int i = 0; i < core.Length; i++)
+        {
+            core[i] = new Color32(45, 220, 60, 255);
+        }
+
+        var patch = new Color32[49];
+        for (int i = 0; i < 12; i++)
+        {
+            patch[i] = new Color32(45, 220, 60, 255);
+        }
+        for (int i = 12; i < patch.Length; i++)
+        {
+            patch[i] = new Color32(215, 205, 195, 255); // low-saturation warm desk/wall background
+        }
+
+        Color32[] filtered = MalletColorPickerController.FilterOutlierColors(patch, core);
+        Assert.That(filtered.Length, Is.EqualTo(12));
+        Assert.That(MalletColorPickerController.TryComputeHsvThresholdFromColors(
+            filtered, out Vector3 lower, out Vector3 upper), Is.True);
+        Assert.That(lower.y, Is.GreaterThan(0.50f),
+            "Filtered mallet tip must not have its saturation floor dragged down by gray background.");
+        Assert.That(lower.x, Is.GreaterThan(0.25f));
+        Assert.That(upper.x, Is.LessThan(0.45f));
+    }
+
     private static LiveMarkerAxes.Observation CreateObservation(Vector3 origin, double _, float reprojError)
     {
         var obs = new LiveMarkerAxes.Observation

@@ -551,4 +551,160 @@ public sealed class GpuMalletTrackerTests
             UnityEngine.Object.DestroyImmediate(bottomUpTex);
         }
     }
+
+    [Test]
+    public void OneEuroFilter3DSmoothsStationaryJitterAndRespondsFastToHighSpeedStrike()
+    {
+        var adaptive = new OneEuroFilter3D();
+        adaptive.SetParameters(minCutoffHz: 1.5f, speedSlopeBeta: 1.5f, derivativeCutoffHz: 1.0f);
+        var fixedLowPass = new OneEuroFilter3D();
+        fixedLowPass.SetParameters(minCutoffHz: 1.5f, speedSlopeBeta: 0.0f, derivativeCutoffHz: 1.0f);
+
+        // Stationary jitter: +/- 0.02m oscillation at 60Hz should be strongly attenuated.
+        float maxStationaryDeviation = 0f;
+        for (int i = 0; i < 30; i++)
+        {
+            float jitter = (i % 2 == 0) ? 0.02f : -0.02f;
+            Vector3 sample = new Vector3(jitter, 0f, 1.0f);
+            double ts = i * 16.6667;
+            adaptive.Update(sample, ts, out Vector3 pos, out _);
+            fixedLowPass.Update(sample, ts, out _, out _);
+            if (i >= 10)
+            {
+                maxStationaryDeviation = Mathf.Max(maxStationaryDeviation, Mathf.Abs(pos.x));
+            }
+        }
+
+        Assert.That(maxStationaryDeviation, Is.LessThan(0.010f),
+            "OneEuroFilter3D must attenuate high-frequency stationary jitter.");
+
+        // Fast downward strike: 0.6m drop over 4 frames (67ms) -> adaptive cutoff must track with far less lag than fixed low-pass.
+        double tBase = 30 * 16.6667;
+        Vector3 strikePos = Vector3.zero;
+        Vector3 strikeVel = Vector3.zero;
+        Vector3 fixedStrikePos = Vector3.zero;
+        for (int step = 1; step <= 4; step++)
+        {
+            Vector3 target = new Vector3(0f, -0.15f * step, 1.0f);
+            double ts = tBase + step * 16.6667;
+            adaptive.Update(target, ts, out strikePos, out strikeVel);
+            fixedLowPass.Update(target, ts, out fixedStrikePos, out _);
+        }
+
+        Assert.That(strikePos.y, Is.LessThan(-0.40f),
+            "OneEuroFilter3D must raise cutoff during fast strikes to avoid heavy lag.");
+        Assert.That(Mathf.Abs(strikePos.y), Is.GreaterThan(Mathf.Abs(fixedStrikePos.y) + 0.15f),
+            "Adaptive OneEuroFilter3D must track fast strikes with substantially less lag than a fixed low-pass filter.");
+        Assert.That(strikeVel.y, Is.LessThan(-5.0f));
+    }
+
+    [Test]
+    public void RightMalletColorCalibrationResetsRoiAndFilterForFullFrameReacquisition()
+    {
+        tracker.EnsureDefaultCalibrationCaptured();
+        var lostEvents = new List<(int id, double ts)>();
+        GameEventBus.OnTrackingLostAt += (id, ts) => lostEvents.Add((id, ts));
+
+        uint area = 800u;
+        MalletState left1 = tracker.ProcessLeftSampleForTesting(300u * area, 200u * area, area, 100.0);
+        MalletState right1 = tracker.ProcessRightSampleForTesting(900u * area, 400u * area, area, 100.0);
+        Assert.That(left1.Confidence, Is.GreaterThan(0f));
+        Assert.That(right1.Confidence, Is.GreaterThan(0f));
+        Assert.That(tracker.HasActiveRoiForTesting(0), Is.True);
+        Assert.That(tracker.HasActiveRoiForTesting(1), Is.True);
+
+        // Calibrating R (malletId == 1) must clear R's ROI and filter while leaving L untouched.
+        tracker.ApplyColorCalibration(1, new Vector3(0.20f, 0.35f, 0.30f), new Vector3(0.40f, 1.0f, 1.0f));
+        Assert.That(tracker.HasActiveRoiForTesting(1), Is.False, "R ROI must be cleared immediately after color pick.");
+        Assert.That(tracker.HasActiveRoiForTesting(0), Is.True, "L ROI must remain intact when only R is calibrated.");
+        Assert.That(tracker.BuildRoiVector(1, 116.0, 1280, 720).w, Is.EqualTo(0f),
+            "Cleared R ROI must force Full-Frame search on the next dispatch.");
+        Assert.That(lostEvents, Does.Contain((1, 100.0)));
+
+        // First sample after R reset must start cleanly with zero velocity (no stale filter momentum).
+        MalletState rightReacquired = tracker.ProcessRightSampleForTesting(500u * area, 300u * area, area, 133.0);
+        Assert.That(rightReacquired.Confidence, Is.GreaterThan(0f));
+        Assert.That(rightReacquired.Velocity, Is.EqualTo(Vector3.zero));
+        Assert.That(tracker.HasActiveRoiForTesting(1), Is.True);
+    }
+
+    [Test]
+    public void RoiDeadlockEscapeDetectsBackgroundFloodAndPeakClusterExcludesLeftMallet()
+    {
+        // ROI radius = 160px => area ~= 80,425px; 35% flood threshold ~= 28,149px.
+        Assert.That(GpuMalletTracker.IsRoiFlooded(5000u, 160f, 0.35f), Is.False);
+        Assert.That(GpuMalletTracker.IsRoiFlooded(30000u, 160f, 0.35f), Is.True,
+            "ROI matching >35% of its area must trigger anti-deadlock escape to Full-Frame.");
+
+        // Build a synthetic 16x9 full-frame grid buffer with:
+        // - Left mallet cluster near cell (2, 2) => pixel ~(200, 200)
+        // - Right mallet cluster near cell (12, 6) => pixel ~(1000, 520)
+        // - Scattered background noise across other cells
+        var grid = new Unity.Collections.NativeArray<uint>(GpuMalletTracker.ClusterBufferCount, Unity.Collections.Allocator.Temp);
+        try
+        {
+            int rightOffset = GpuMalletTracker.OffsetRightFullGrid;
+            // Strong false-positive right pixels sitting right on top of Left mallet at (200, 200) -> cell (2, 2)
+            int leftCellIdx = rightOffset + (2 * GpuMalletTracker.FullGridCols + 2) * 4;
+            grid[leftCellIdx + 0] = 200u * 600u;
+            grid[leftCellIdx + 1] = 200u * 600u;
+            grid[leftCellIdx + 2] = 600u;
+            grid[leftCellIdx + 3] = 300u;
+
+            // True Right mallet cluster at (1000, 520) -> cell (12, 6)
+            int rightCellIdx = rightOffset + (6 * GpuMalletTracker.FullGridCols + 12) * 4;
+            grid[rightCellIdx + 0] = 1000u * 400u;
+            grid[rightCellIdx + 1] = 520u * 400u;
+            grid[rightCellIdx + 2] = 400u;
+            grid[rightCellIdx + 3] = 200u;
+
+            // Sparse background noise at (640, 40) -> cell (8, 0)
+            int noiseIdx = rightOffset + (0 * GpuMalletTracker.FullGridCols + 8) * 4;
+            grid[noiseIdx + 0] = 640u * 40u;
+            grid[noiseIdx + 1] = 40u * 40u;
+            grid[noiseIdx + 2] = 40u;
+            grid[noiseIdx + 3] = 40u;
+
+            bool found = GpuMalletTracker.TryExtractPeakCluster(
+                grid,
+                rightOffset,
+                GpuMalletTracker.FullGridCols,
+                GpuMalletTracker.FullGridRows,
+                0f,
+                0f,
+                1280f,
+                720f,
+                hasExclusion: true,
+                exclusionCenter: new Vector2(200f, 200f),
+                exclusionRadius: 60f,
+                out Vector2 rightCentroid,
+                out uint rightCount);
+
+            Assert.That(found, Is.True);
+            Assert.That(rightCount, Is.EqualTo(200u));
+            Assert.That(rightCentroid.x, Is.EqualTo(1000f).Within(1.0f));
+            Assert.That(rightCentroid.y, Is.EqualTo(520f).Within(1.0f));
+        }
+        finally
+        {
+            grid.Dispose();
+        }
+    }
+
+    [Test]
+    public void DynamicRoiPredictsForwardAndExpandsWithVelocity()
+    {
+        tracker.roiSearchRadiusPixels = 160f;
+        tracker.roiMaxSearchRadiusPixels = 320f;
+        tracker.roiVelocityExpansionFactor = 0.1f;
+
+        uint area = 800u;
+        tracker.ProcessRightSampleForTesting(500u * area, 300u * area, area, 100.0);
+        tracker.ForceRoiStateForTesting(1, new Vector2(500f, 300f), new Vector2(1000f, 0f));
+
+        Vector4 roi = tracker.BuildRoiVector(1, 130.0, 1280, 720);
+        Assert.That(roi.w, Is.EqualTo(1.0f));
+        Assert.That(roi.x, Is.GreaterThan(520f), "ROI center must predict forward along pixel velocity.");
+        Assert.That(roi.z, Is.EqualTo(260f).Within(1.0f), "ROI radius must expand with speed.");
+    }
 }

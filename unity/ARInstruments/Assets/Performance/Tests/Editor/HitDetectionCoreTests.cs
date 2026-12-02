@@ -692,6 +692,46 @@ public sealed class HitDetectionCoreTests
         });
     }
 
+    [Test]
+    public void MinHitIntervalMs_DebouncesRapidSecondStrikeOnSameMallet()
+    {
+        core.MinHitIntervalMs = 50.0;
+        core.RearmDistance = 0.05f;
+
+        // First valid strike at t=20ms
+        Sample(0.10f, 0.0);
+        Sample(-0.05f, 20.0);
+        Assert.That(hits, Has.Count.EqualTo(1));
+
+        // Rapid retreat + second strike at t=50ms (only 30ms after first hit -> must be debounced)
+        Sample(0.10f, 35.0);
+        Sample(-0.05f, 50.0);
+        Assert.That(hits, Has.Count.EqualTo(1));
+
+        // Retreat + strike at t=90ms (70ms after first hit -> must trigger)
+        Sample(0.10f, 70.0);
+        Sample(-0.05f, 90.0);
+        Assert.That(hits, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void PeakVelocityWindowMs_RetainsPeakDownswingForceAcrossJitteryCrossingFrame()
+    {
+        core.PeakVelocityWindowMs = 45.0;
+        core.MinVelocityToTrigger = 1.5f;
+        core.MaxVelocityToMap = 15.0f;
+
+        // Fast downswing: 0.40 -> 0.10 in 20ms (15 m/s), followed by jittery slow crossing 0.02 -> -0.01 in 20ms (1.5 m/s)
+        Sample(0.40f, 0.0);
+        Sample(0.10f, 20.0);
+        Sample(0.02f, 35.0);
+        Sample(-0.01f, 55.0);
+
+        Assert.That(hits, Has.Count.EqualTo(1),
+            "Peak downswing velocity within the 45ms window must prevent missed trigger on jittery crossing frame.");
+        Assert.That(hits[0].HitForce, Is.GreaterThan(0.5f));
+    }
+
     private void SampleWorld(Vector3 worldPosition, double timestampMs, int malletId = 0)
     {
         core.ProcessMalletState(new MalletState

@@ -39,6 +39,7 @@ public sealed class CameraDisplayView : MonoBehaviour
     public bool MirrorEnabled => mirrorEnabled;
     public bool IsAdminMode => adminMode;
     public RectTransform VideoImageRect => cameraImage.rectTransform;
+    public RectTransform ViewportRect => viewportAspect != null ? (RectTransform)viewportAspect.transform : VideoImageRect;
     public float VideoAspectRatio => viewportAspect != null ? viewportAspect.aspectRatio : 16f / 9f;
 
     // Raised synchronously, including when input restarts before the next LateUpdate.

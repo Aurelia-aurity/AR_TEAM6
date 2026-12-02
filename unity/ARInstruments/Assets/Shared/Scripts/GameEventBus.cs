@@ -147,6 +147,7 @@ public static class GameEventBus
         OnCalibrationReset = null;
         OnMalletColorCalibrationUpdated = null;
         OnMalletColorCalibrationReset = null;
+        OnMalletTrackingDiagnostic = null;
         OnValidHit = null;
     }
 
@@ -197,6 +198,14 @@ public static class GameEventBus
     public static void PublishMalletColorCalibrationReset()
     {
         OnMalletColorCalibrationReset?.Invoke();
+    }
+
+    // A -> B: per-frame tracking mode and pixel count diagnostic (zero-GC struct).
+    public static event Action<MalletTrackingDiagnostic> OnMalletTrackingDiagnostic;
+
+    public static void PublishMalletTrackingDiagnostic(MalletTrackingDiagnostic diagnostic)
+    {
+        OnMalletTrackingDiagnostic?.Invoke(diagnostic);
     }
 
     // C -> presentation and audio: one valid hit.

@@ -38,6 +38,10 @@ public sealed class HitDetectionCore : IDisposable
     public float MinVelocityToTrigger { get; set; } = 1.5f;
     public float MaxVelocityToMap { get; set; } = 15.0f;
     public double MaxTrackingGapMs { get; set; } = 100.0;
+    /// <summary>Minimum cooldown in milliseconds between consecutive hits from the same mallet (0 disables).</summary>
+    public double MinHitIntervalMs { get; set; } = 0.0;
+    /// <summary>Lookback window in milliseconds to retain peak inward swing velocity across jittery crossing frames (0 disables).</summary>
+    public double PeakVelocityWindowMs { get; set; } = 0.0;
 
     private readonly List<InstrumentPad> activePads = new List<InstrumentPad>();
     private readonly MalletHitState leftMallet = new MalletHitState();
@@ -177,6 +181,7 @@ public sealed class HitDetectionCore : IDisposable
             // 추적이 재개되면 새 이동 구간부터 판정한다.
             mallet.AcceptTimestamp(state.TimestampMs);
             mallet.PreviousSample = null;
+            mallet.ClearVelocityHistory();
             return;
         }
 
@@ -189,6 +194,7 @@ public sealed class HitDetectionCore : IDisposable
         {
             mallet.AcceptTimestamp(state.TimestampMs);
             mallet.PreviousSample = state;
+            mallet.ClearVelocityHistory();
             TryUnlockAfterLift(mallet, state.Position);
             return;
         }
@@ -206,6 +212,7 @@ public sealed class HitDetectionCore : IDisposable
         {
             mallet.AcceptTimestamp(state.TimestampMs);
             mallet.PreviousSample = state;
+            mallet.ClearVelocityHistory();
             return;
         }
 
@@ -224,17 +231,27 @@ public sealed class HitDetectionCore : IDisposable
 
         mallet.AcceptTimestamp(state.TimestampMs);
         mallet.PreviousSample = state;
+        mallet.RecordVelocity(velocity, state.TimestampMs);
+
+        if (MinHitIntervalMs > 0.0
+            && mallet.HasLastHitTimestamp
+            && (state.TimestampMs - mallet.LastHitTimestampMs) < MinHitIntervalMs)
+        {
+            return;
+        }
 
         for (int i = 0; i < activePads.Count; i++)
         {
             InstrumentPad pad = activePads[i];
-            if (!pad.HitSurface || !TryGetContact(pad, previousPosition, state.Position, velocity, out Vector3 contact, out float inwardSpeed))
+            if (!pad.HitSurface
+                || !TryGetContact(pad, mallet, previousPosition, state.Position, velocity, state.TimestampMs, out Vector3 contact, out float inwardSpeed))
             {
                 continue;
             }
 
             float normalizedHitStrength = CalculateNormalizedHitStrength(inwardSpeed);
-            mallet.LockUntilLift(pad);
+            mallet.LockUntilLift(pad, state.TimestampMs);
+            mallet.ClearVelocityHistory();
             GameEventBus.OnValidHit?.Invoke(new HitEvent
             {
                 ContextVersion = state.ContextVersion,
@@ -262,6 +279,7 @@ public sealed class HitDetectionCore : IDisposable
 
         mallet.Unlock();
         mallet.PreviousSample = null;
+        mallet.ClearVelocityHistory();
         mallet.AcceptTimestamp(timestampMs);
     }
 
@@ -304,12 +322,27 @@ public sealed class HitDetectionCore : IDisposable
     /// <summary>
     /// Checks the inward speed and determines where the movement segment crosses the pad within its bounds.
     /// </summary>
-    private bool TryGetContact(InstrumentPad pad, Vector3 previousWorld, Vector3 currentWorld, Vector3 velocity,
-        out Vector3 contact, out float inwardSpeed)
+    private bool TryGetContact(
+        InstrumentPad pad,
+        MalletHitState mallet,
+        Vector3 previousWorld,
+        Vector3 currentWorld,
+        Vector3 velocity,
+        double timestampMs,
+        out Vector3 contact,
+        out float inwardSpeed)
     {
         Transform surface = pad.HitSurface;
         contact = default;
         inwardSpeed = CalculateInwardSpeed(velocity, surface);
+        if (PeakVelocityWindowMs > 0.0 && IsFinite(inwardSpeed) && inwardSpeed > 0.0f)
+        {
+            float peakInward = mallet.GetPeakInwardSpeed(surface, timestampMs, PeakVelocityWindowMs);
+            if (IsFinite(peakInward) && peakInward > inwardSpeed)
+            {
+                inwardSpeed = peakInward;
+            }
+        }
         if (!HasValidSurfaceScale(surface) || !IsFinite(inwardSpeed) || inwardSpeed <= MinVelocityToTrigger)
         {
             return false;
@@ -478,10 +511,19 @@ public sealed class HitDetectionCore : IDisposable
     /// </summary>
     private sealed class MalletHitState
     {
+        private const int VelocityHistoryCapacity = 4;
+
         public MalletState? PreviousSample { get; set; }
         private double? latestTimestampMs;
         public InstrumentPad LockedPad { get; private set; }
         public bool IsWaitingForLift => LockedPad != null;
+        public bool HasLastHitTimestamp { get; private set; }
+        public double LastHitTimestampMs { get; private set; }
+
+        private readonly Vector3[] velocityRing = new Vector3[VelocityHistoryCapacity];
+        private readonly double[] velocityTimeRing = new double[VelocityHistoryCapacity];
+        private int velocityRingCount;
+        private int velocityRingHead;
 
         /// <summary>
         /// Checks whether a finite timestamp is strictly newer than the last accepted timestamp.
@@ -517,6 +559,45 @@ public sealed class HitDetectionCore : IDisposable
             latestTimestampMs = timestampMs;
         }
 
+        public void RecordVelocity(Vector3 velocity, double timestampMs)
+        {
+            velocityRing[velocityRingHead] = velocity;
+            velocityTimeRing[velocityRingHead] = timestampMs;
+            velocityRingHead = (velocityRingHead + 1) % VelocityHistoryCapacity;
+            if (velocityRingCount < VelocityHistoryCapacity)
+            {
+                velocityRingCount++;
+            }
+        }
+
+        public float GetPeakInwardSpeed(Transform surface, double nowMs, double windowMs)
+        {
+            float best = float.NegativeInfinity;
+            double minTime = nowMs - windowMs;
+            for (int i = 0; i < velocityRingCount; i++)
+            {
+                double ts = velocityTimeRing[i];
+                if (ts < minTime || ts > nowMs)
+                {
+                    continue;
+                }
+
+                float speed = CalculateInwardSpeed(velocityRing[i], surface);
+                if (IsFinite(speed) && speed > best)
+                {
+                    best = speed;
+                }
+            }
+
+            return best;
+        }
+
+        public void ClearVelocityHistory()
+        {
+            velocityRingCount = 0;
+            velocityRingHead = 0;
+        }
+
         /// <summary>
         /// Clears the stored sample and timestamp used for tracking.
         /// </summary>
@@ -524,14 +605,19 @@ public sealed class HitDetectionCore : IDisposable
         {
             PreviousSample = null;
             latestTimestampMs = null;
+            HasLastHitTimestamp = false;
+            LastHitTimestampMs = 0.0;
+            ClearVelocityHistory();
         }
 
         /// <summary>
         /// Locks the mallet against further hits until it retreats from the struck pad.
         /// </summary>
-        public void LockUntilLift(InstrumentPad pad)
+        public void LockUntilLift(InstrumentPad pad, double hitTimestampMs)
         {
             LockedPad = pad;
+            HasLastHitTimestamp = true;
+            LastHitTimestampMs = hitTimestampMs;
         }
 
         /// <summary>
