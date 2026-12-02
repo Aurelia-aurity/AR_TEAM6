@@ -9,6 +9,14 @@ public sealed class CameraFramePresenter : MonoBehaviour
 {
     [SerializeField, Tooltip("Logical camera ID from A, not the device name. Applied on enable.")]
     private string cameraId = "primary";
+    [SerializeField] private bool showMarkerAxes;
+    [SerializeField] private GameObject markerInstrument;
+    [SerializeField] private GameObject markerBukInstrument;
+    [SerializeField, Tooltip("Optional device name to match for marker detection.")]
+    private string markerCameraDeviceName;
+    [SerializeField, Tooltip("Marker calibration JSON path, relative to the repository root or absolute.")]
+    private string markerCalibrationProfilePath = LiveMarkerAxes.DefaultCalibrationProfilePath;
+    private LiveMarkerAxes markerAxes;
 
     private CameraDisplayView display;
     private string activeCameraId;
@@ -20,6 +28,20 @@ public sealed class CameraFramePresenter : MonoBehaviour
     private void OnEnable()
     {
         display = GetComponent<CameraDisplayView>();
+        if (showMarkerAxes && markerAxes == null)
+            markerAxes = LiveMarkerAxes.Create(display.VideoImageRect, markerInstrument,
+                GetComponent<MalletCursorPresenter>()?.ProjectionCamera, markerBukInstrument,
+                markerCameraDeviceName, markerCalibrationProfilePath);
+        if (markerAxes != null && (markerInstrument != null || markerBukInstrument != null))
+        {
+            var bar = GetComponent<ScreenControlBar>();
+            if (bar != null)
+            {
+                bar.BindPlacement(markerAxes);
+                var session = GetComponent<LiveJangguSession>() ?? gameObject.AddComponent<LiveJangguSession>();
+                session.Bind(markerAxes, bar.State);
+            }
+        }
         activeCameraId = cameraId;
         hasState = false;
         lastFrameAtMs = double.NegativeInfinity;
@@ -44,6 +66,11 @@ public sealed class CameraFramePresenter : MonoBehaviour
         hasState = false;
         if (display != null)
             display.ShowWaiting();
+    }
+
+    private void OnDestroy()
+    {
+        if (markerAxes != null) Destroy(markerAxes.gameObject);
     }
 
     private void OnInputStateChanged(CameraInputStateData state)
@@ -113,8 +140,9 @@ public sealed class CameraFramePresenter : MonoBehaviour
 
         lastFrameSequence = frame.FrameSequence;
         lastFrameAtMs = frame.ReceivedAtMs;
-        display.PresentFrame(frame.Texture, frame.ClockwiseRotation, frame.VerticallyMirrored,
-            string.IsNullOrEmpty(currentState.DeviceName) ? "Camera input active." : currentState.DeviceName);
+        if (display.PresentFrame(frame.Texture, frame.ClockwiseRotation, frame.VerticallyMirrored,
+            string.IsNullOrEmpty(currentState.DeviceName) ? "Camera input active." : currentState.DeviceName))
+            markerAxes?.Submit(frame, currentState.DeviceName);
     }
 
     private static bool IsValidTime(double value) =>

@@ -2,11 +2,11 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using static JangguSoundProfile;
+using static InstrumentSoundProfile;
 
 /// <summary>
 /// Runtime audio synthesizer subscribing to GameEventBus.OnValidHit.
-/// Maintains a pooled voice bank and shared JangguOutputLimiter on active listeners.
+/// Maintains a pooled voice bank and shared InstrumentOutputLimiter on active listeners.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class InstrumentAudioController : MonoBehaviour
@@ -14,12 +14,13 @@ public sealed class InstrumentAudioController : MonoBehaviour
     private const int InitialVoicesPerSource = 8;
 
     [SerializeField] private JangguSoundProfile jangguProfile;
+    [SerializeField] private BukSoundProfile bukProfile;
     [SerializeField] private AudioSource primarySource;
     [SerializeField] private AudioSource secondarySource;
 
     private readonly List<AudioSource> primaryVoices = new List<AudioSource>(InitialVoicesPerSource);
     private readonly List<AudioSource> secondaryVoices = new List<AudioSource>(InitialVoicesPerSource);
-    private readonly List<JangguOutputLimiter> limiters = new List<JangguOutputLimiter>();
+    private readonly List<InstrumentOutputLimiter> limiters = new List<InstrumentOutputLimiter>();
     private Coroutine pendingLimiterAcquisition;
 
     public bool IsAnyVoicePlaying
@@ -45,6 +46,8 @@ public sealed class InstrumentAudioController : MonoBehaviour
             return false;
         }
     }
+
+    public void SetBukProfile(BukSoundProfile profile) => bukProfile = profile;
 
     private void Awake()
     {
@@ -89,7 +92,7 @@ public sealed class InstrumentAudioController : MonoBehaviour
 
         for (int i = 0; i < limiters.Count; i++)
         {
-            JangguOutputLimiter limiter = limiters[i];
+            InstrumentOutputLimiter limiter = limiters[i];
             if (limiter != null && --limiter.PreviewUsers == 0)
             {
                 limiter.PreviewUsers = -1;
@@ -134,43 +137,48 @@ public sealed class InstrumentAudioController : MonoBehaviour
 
     private void OnValidHit(HitEvent hit)
     {
-        if (!isActiveAndEnabled || jangguProfile == null || !GameEventBus.IsActiveContext(hit.ContextVersion)
+        if (!isActiveAndEnabled || !GameEventBus.IsActiveContext(hit.ContextVersion)
             || string.IsNullOrEmpty(hit.InstrumentId))
         {
             return;
         }
 
-        int strength = GetStrengthIndex(hit.HitForce);
+        int strength = InstrumentSoundBinding.GetStrengthIndex(hit.HitForce);
         switch (hit.InstrumentId)
         {
             case "janggu_head_a_inner":
-                PlaySample(primarySource, primaryVoices, strength, 1.0f);
+                PlaySample(jangguProfile, primarySource, primaryVoices, strength, 1.0f);
                 break;
             case "janggu_head_a_outer":
-                PlaySample(primarySource, primaryVoices, strength, 1.06f);
+                PlaySample(jangguProfile, primarySource, primaryVoices, strength, 1.06f);
                 break;
             case "janggu_head_b_inner":
-                PlaySample(secondarySource, secondaryVoices, StrengthCount + strength, 1.0f);
+                PlaySample(jangguProfile, secondarySource, secondaryVoices, StrengthCount + strength, 1.0f);
                 break;
             case "janggu_head_b_outer":
-                PlaySample(secondarySource, secondaryVoices, StrengthCount + strength, 1.05f);
+                PlaySample(jangguProfile, secondarySource, secondaryVoices, StrengthCount + strength, 1.05f);
                 break;
             case "buk_head_a_inner":
             case "buk_head_b_inner":
-                PlaySample(secondarySource, secondaryVoices, StrengthCount + strength, 0.78f);
+                if (bukProfile != null)
+                    PlaySample(bukProfile, secondarySource, secondaryVoices, strength, 1.0f);
+                else
+                    PlaySample(jangguProfile, secondarySource, secondaryVoices, StrengthCount + strength, 0.78f);
                 break;
             case "buk_head_a_outer":
             case "buk_head_b_outer":
-                PlaySample(secondarySource, secondaryVoices, StrengthCount + strength, 0.92f);
+                PlaySample(jangguProfile, secondarySource, secondaryVoices, StrengthCount + strength, 0.92f);
                 break;
         }
     }
 
-    private void PlaySample(AudioSource template, List<AudioSource> voices, int sample, float pitchMultiplier)
+    private void PlaySample(InstrumentSoundProfile profile, AudioSource template, List<AudioSource> voices,
+        int sample, float pitchMultiplier)
     {
-        AudioClip clip = jangguProfile.GetSample(sample);
-        float gain = jangguProfile.GetGain(sample);
-        float pitch = Mathf.Clamp(jangguProfile.GetPitch(sample) * pitchMultiplier, MinPitch, MaxPitch);
+        if (profile == null) return;
+        AudioClip clip = profile.GetSample(sample);
+        float gain = profile.GetGain(sample);
+        float pitch = Mathf.Clamp(profile.GetPitch(sample) * pitchMultiplier, MinPitch, MaxPitch);
         Play(template, voices, clip, gain, pitch);
     }
 
@@ -243,10 +251,10 @@ public sealed class InstrumentAudioController : MonoBehaviour
                 continue;
             }
 
-            var limiter = listener.GetComponent<JangguOutputLimiter>();
+            var limiter = listener.GetComponent<InstrumentOutputLimiter>();
             if (limiter == null)
             {
-                limiter = listener.gameObject.AddComponent<JangguOutputLimiter>();
+                limiter = listener.gameObject.AddComponent<InstrumentOutputLimiter>();
                 limiter.PreviewUsers = 1;
                 limiters.Add(limiter);
             }

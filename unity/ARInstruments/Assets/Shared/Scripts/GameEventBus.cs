@@ -10,12 +10,24 @@ public static class GameEventBus
     public static long ContextVersion { get; private set; }
     public static bool IsContextActive { get; private set; } = true;
 
+    public static event Action<long> OnContextVersionChanged;
+    public static event Action<PlayContextSnapshot> OnPlayContextProposed;
+    public static event Action<long, bool> OnTrackingContextReady;
+    public static event Action<PlayContextSnapshot> OnPerformanceContextProposed;
+    public static event Action<long, bool> OnPerformanceContextReady;
+    public static void ProposePlayContext(PlayContextSnapshot context) => OnPlayContextProposed?.Invoke(context);
+    public static void ReportTrackingContext(long version, bool ready) => OnTrackingContextReady?.Invoke(version, ready);
+
+    public static void ProposePerformanceContext(PlayContextSnapshot context) => OnPerformanceContextProposed?.Invoke(context);
+    public static void ReportPerformanceContext(long version, bool ready) => OnPerformanceContextReady?.Invoke(version, ready);
+
     public static void BeginContext(long version)
     {
         if (version <= ContextVersion)
             throw new ArgumentOutOfRangeException(nameof(version));
         ContextVersion = version;
         IsContextActive = false;
+        OnContextVersionChanged?.Invoke(version);
     }
 
     public static void ActivateContext(long version)
@@ -114,6 +126,11 @@ public static class GameEventBus
         IsSessionRunning = false;
         SelectedInstrument = InstrumentType.Janggu;
         SelectedCameraDeviceName = string.Empty;
+        OnContextVersionChanged = null;
+        OnPlayContextProposed = null;
+        OnTrackingContextReady = null;
+        OnPerformanceContextProposed = null;
+        OnPerformanceContextReady = null;
         cameraStates.Clear();
         OnRunSessionRequested = null;
         OnRunSessionCompleted = null;

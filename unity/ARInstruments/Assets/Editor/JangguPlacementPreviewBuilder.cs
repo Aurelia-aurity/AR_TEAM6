@@ -31,7 +31,7 @@ public static class JangguPlacementPreviewBuilder
         RectTransform frame = (RectTransform)canvas.Find("PreviewFrame");
         frame.anchorMin = Vector2.zero;
         frame.anchorMax = Vector2.one;
-        frame.offsetMin = new Vector2(332, 104);
+        frame.offsetMin = new Vector2(332, 152);
         frame.offsetMax = new Vector2(-28, -112);
 
         var model = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Presentation/Prefabs/Janggu.prefab");

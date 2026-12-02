@@ -1,0 +1,28 @@
+{
+  "camera": {
+    "logical_id": "primary",
+    "phone_model": null,
+    "lens": null,
+    "input_path": null,
+    "zoom": null,
+    "frame_width_px": null,
+    "frame_height_px": null,
+    "clockwise_display_rotation_deg": null,
+    "flip_vertical_before_rotation": null,
+    "input_already_undistorted": null
+  },
+  "board": {
+    "inner_corners": [9, 6],
+    "nominal_square_mm": 20,
+    "measured_five_columns_mm": null,
+    "measured_five_rows_mm": null
+  },
+  "marker": {
+    "dictionary": "DICT_4X4_50",
+    "id": 0,
+    "nominal_side_m": 0.100,
+    "measured_width_mm": null,
+    "measured_height_mm": null,
+    "head_a_edge": "printed top edge"
+  }
+}

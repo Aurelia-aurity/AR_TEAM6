@@ -1,0 +1,42 @@
+{
+  "status": "candidate",
+  "camera_id": "primary",
+  "source": "DroidCam via Unity screen recording",
+  "image_size_px": [
+    1280,
+    720
+  ],
+  "estimated_recording_roi_xywh": [
+    3,
+    2,
+    459,
+    258
+  ],
+  "assumptions": "Full unmirrored upright feed; no extra crop or lens correction between input and displayed image. ROI estimated from temporal intensity changes.",
+  "camera_matrix": [
+    [
+      917.135945818644,
+      0.0,
+      634.560095161187
+    ],
+    [
+      0.0,
+      920.0229126217374,
+      336.60395604551707
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "distortion_model": "OpenCV pinhole k1,k2,p1,p2,k3 (k3 fixed zero)",
+  "distortion_coefficients": [
+    0.04973050688891324,
+    -0.07310281652101569,
+    -0.0005880688859035228,
+    -0.0025697382759370417,
+    0.0
+  ],
+  "marker_side_m": 0.096
+}

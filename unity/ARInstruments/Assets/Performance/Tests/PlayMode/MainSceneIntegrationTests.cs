@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -91,8 +92,8 @@ public sealed class MainSceneIntegrationTests
         Assert.That(hits[0].InstrumentId, Is.EqualTo("janggu_head_a_inner"));
         Assert.That(hits[0].MalletId, Is.EqualTo(1));
         Assert.That(audioController.IsAnyVoicePlaying, Is.True, "Valid hit must start audio playback.");
-        Assert.That(UnityEngine.Object.FindFirstObjectByType<JangguOutputLimiter>(), Is.Not.Null,
-            "Active AudioListener must have JangguOutputLimiter attached.");
+        Assert.That(UnityEngine.Object.FindFirstObjectByType<InstrumentOutputLimiter>(), Is.Not.Null,
+            "Active AudioListener must have InstrumentOutputLimiter attached.");
         Assert.That(Vector3.Distance(headAInner.localPosition, restLocalPosition), Is.GreaterThan(0.0005f),
             "HitRegionVibration must displace the struck region.");
     }
@@ -136,7 +137,15 @@ public sealed class MainSceneIntegrationTests
         Assert.That(hits, Has.Count.EqualTo(1));
         Assert.That(hits[0].InstrumentId, Is.EqualTo("buk_head_a_inner"));
         Assert.That(hits[0].MalletId, Is.EqualTo(0));
-        Assert.That(audioController.IsAnyVoicePlaying, Is.True, "Buk hit must trigger audio playback.");
+        var profiles = new UnityEditor.SerializedObject(audioController);
+        Assert.That(profiles.FindProperty("bukProfile").objectReferenceValue, Is.Null);
+        var jangguProfile = (JangguSoundProfile)profiles.FindProperty("jangguProfile").objectReferenceValue;
+        int sample = jangguProfile.SecondarySampleOffset + InstrumentSoundBinding.GetStrengthIndex(hits[0].HitForce);
+        float fallbackPitch = Mathf.Clamp(jangguProfile.GetPitch(sample) * .78f,
+            InstrumentSoundProfile.MinPitch, InstrumentSoundProfile.MaxPitch);
+        var voices = audioController.GetComponentsInChildren<AudioSource>().Where(source => source.isPlaying).ToArray();
+        Assert.That(voices, Has.Length.EqualTo(1), "One fallback voice must play for the Buk hit.");
+        Assert.That(voices[0].pitch, Is.EqualTo(fallbackPitch).Within(.001f));
     }
 
     [UnityTest]

@@ -325,4 +325,57 @@ public sealed class GpuMalletTrackerTests
         Assert.That(leftAfter.Velocity, Is.EqualTo(Vector3.zero));
         Assert.That(rightAfter.Velocity, Is.EqualTo(Vector3.zero));
     }
+
+    [Test]
+    public void LivePlayContextAcceptsLargePixelAreaAboveAreaMaxWithoutDroppingTracking()
+    {
+        tracker.minPixelArea = 100;
+        tracker.areaMin = 200.0;
+        tracker.areaMax = 2000.0;
+        tracker.ConfigureMapperForTesting(1280.0f, 720.0f, frontFacing: false);
+
+        var cameraRoot = new GameObject("LiveContextCamera");
+        try
+        {
+            var model = new GameObject("Instrument").transform;
+            model.SetParent(cameraRoot.transform, false);
+            model.localRotation = Quaternion.Euler(90.0f, 0.0f, 0.0f);
+
+            var context = new PlayContextSnapshot(
+                GameEventBus.ContextVersion,
+                Guid.NewGuid(),
+                InstrumentType.Janggu,
+                model,
+                new Vector3(0.0f, 0.0f, 2.0f),
+                new Vector4(800.0f, 600.0f, 640.0f, 360.0f),
+                new float[5]);
+            tracker.SetPlayContextForTesting(context);
+
+            int lostCount = 0;
+            GameEventBus.OnTrackingLostAt += (_, __) => lostCount++;
+
+            uint largeArea = 5000u;
+            MalletState largeSample = tracker.ProcessLeftSampleForTesting(640u * largeArea, 360u * largeArea, largeArea, 100.0);
+            Assert.That(lostCount, Is.EqualTo(0));
+            Assert.That(largeSample.Confidence, Is.EqualTo(1.0f).Within(0.0001f));
+            Assert.That(largeSample.Position.x, Is.EqualTo(0.0f).Within(0.001f));
+            Assert.That(largeSample.Position.y, Is.EqualTo(0.0f).Within(0.001f));
+            Assert.That(largeSample.Position.z, Is.EqualTo(2.0f).Within(0.001f));
+
+            uint smallValidArea = 150u;
+            MalletState smallSample = tracker.ProcessLeftSampleForTesting(640u * smallValidArea, 360u * smallValidArea, smallValidArea, 133.0);
+            Assert.That(lostCount, Is.EqualTo(0));
+            Assert.That(smallSample.Confidence, Is.GreaterThan(0.2f).And.LessThan(1.0f));
+            Assert.That(smallSample.Position.z, Is.EqualTo(2.0f).Within(0.001f));
+
+            uint noiseArea = 100u;
+            MalletState noiseSample = tracker.ProcessLeftSampleForTesting(640u * noiseArea, 360u * noiseArea, noiseArea, 166.0);
+            Assert.That(noiseSample.Confidence, Is.EqualTo(0.0f));
+            Assert.That(lostCount, Is.EqualTo(1));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(cameraRoot);
+        }
+    }
 }
