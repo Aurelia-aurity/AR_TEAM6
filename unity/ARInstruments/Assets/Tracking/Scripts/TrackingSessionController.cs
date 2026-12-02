@@ -111,8 +111,7 @@ public sealed class TrackingSessionController : MonoBehaviour
                 return;
             }
 
-            tracker.enabled = false;
-            tracker.enabled = true;
+            tracker.SwitchCameraDevice(nextDevice);
         }
     }
 
@@ -354,17 +353,9 @@ public sealed class TrackingSessionController : MonoBehaviour
             return (false, "사용 가능한 카메라 장치가 없습니다.");
         }
 
-        if (!string.IsNullOrEmpty(deviceName))
+        if (!CameraDeviceSelector.TryResolvePreferredDevice(devices, deviceName, out _, out _))
         {
-            for (int i = 0; i < devices.Length; i++)
-            {
-                if (string.Equals(devices[i].name, deviceName, StringComparison.Ordinal))
-                {
-                    return (true, null);
-                }
-            }
-
-            return (false, $"요청한 카메라 '{deviceName}'을(를) 찾을 수 없습니다.");
+            return (false, "사용 가능한 카메라 장치가 없습니다.");
         }
 
         return (true, null);

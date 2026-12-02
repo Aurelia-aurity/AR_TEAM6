@@ -44,6 +44,10 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
     private bool diagnosticDirty = true;
 
     private GameObject toolbarRoot;
+    private RectTransform safeArea;
+    private Rect lastAppliedSafeArea;
+    private int lastScreenWidth;
+    private int lastScreenHeight;
     private GameObject pickOverlay;
     private Text leftButtonLabel;
     private Text rightButtonLabel;
@@ -114,10 +118,33 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
 
     private void Update()
     {
+        ApplySafeArea();
         if (toolbarRoot != null && toolbarRoot.activeSelf && (diagnosticDirty || markerAxes != null))
         {
             RefreshDiagnosticText();
         }
+    }
+
+    private void ApplySafeArea()
+    {
+        if (safeArea == null || Screen.width <= 0 || Screen.height <= 0)
+        {
+            return;
+        }
+
+        Rect safe = Screen.safeArea;
+        if (safe == lastAppliedSafeArea && Screen.width == lastScreenWidth && Screen.height == lastScreenHeight)
+        {
+            return;
+        }
+
+        lastAppliedSafeArea = safe;
+        lastScreenWidth = Screen.width;
+        lastScreenHeight = Screen.height;
+        safeArea.anchorMin = new Vector2(safe.xMin / Screen.width, safe.yMin / Screen.height);
+        safeArea.anchorMax = new Vector2(safe.xMax / Screen.width, safe.yMax / Screen.height);
+        safeArea.offsetMin = Vector2.zero;
+        safeArea.offsetMax = Vector2.zero;
     }
 
     private void BindControlState()
@@ -799,8 +826,16 @@ public sealed class MalletColorPickerController : MonoBehaviour, IPointerClickHa
         overlayGo.SetActive(false);
         pickOverlay = overlayGo;
 
+        var safeGo = new GameObject("SafeArea", typeof(RectTransform));
+        safeGo.transform.SetParent(canvasRect, false);
+        safeArea = (RectTransform)safeGo.transform;
+        safeArea.anchorMin = Vector2.zero;
+        safeArea.anchorMax = Vector2.one;
+        safeArea.offsetMin = safeArea.offsetMax = Vector2.zero;
+        ApplySafeArea();
+
         var barGo = new GameObject("AdminColorBar", typeof(RectTransform), typeof(Image));
-        barGo.transform.SetParent(canvasRect, false);
+        barGo.transform.SetParent(safeArea, false);
         var barRect = (RectTransform)barGo.transform;
         barRect.anchorMin = barRect.anchorMax = barRect.pivot = new Vector2(1f, 1f);
         barRect.anchoredPosition = new Vector2(-16f, -12f);

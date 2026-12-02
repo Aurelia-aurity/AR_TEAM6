@@ -465,28 +465,35 @@ public sealed class TrackingStatusHud : MonoBehaviour
         }
 
         var canvasRect = CreateRect("TrackingStatusCanvas", transform);
+        canvasRect.anchorMin = Vector2.zero;
+        canvasRect.anchorMax = Vector2.one;
+        canvasRect.offsetMin = Vector2.zero;
+        canvasRect.offsetMax = Vector2.zero;
         var canvas = canvasRect.gameObject.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.overrideSorting = true;
         canvas.sortingOrder = 95;
-        var scaler = canvasRect.gameObject.AddComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1280, 720);
-        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+        if (canvas.isRootCanvas)
+        {
+            var scaler = canvasRect.gameObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1280, 720);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+        }
 
         safeArea = CreateRect("SafeArea", canvasRect);
         safeArea.anchorMin = Vector2.zero;
         safeArea.anchorMax = Vector2.one;
         safeArea.offsetMin = safeArea.offsetMax = Vector2.zero;
 
-        CreatePill("LeftMalletPill", safeArea, new Vector2(-180, -16), out leftPill, out leftLabel);
-        CreatePill("RightMalletPill", safeArea, new Vector2(-16, -16), out rightPill, out rightLabel);
+        CreatePill("LeftMalletPill", safeArea, new Vector2(-180, -96), out leftPill, out leftLabel);
+        CreatePill("RightMalletPill", safeArea, new Vector2(-16, -96), out rightPill, out rightLabel);
 
         RectTransform bannerRect = CreateRect("GuidanceBanner", safeArea);
         bannerRect.anchorMin = new Vector2(0.5f, 1f);
         bannerRect.anchorMax = new Vector2(0.5f, 1f);
         bannerRect.pivot = new Vector2(0.5f, 1f);
-        bannerRect.anchoredPosition = new Vector2(0, -56);
+        bannerRect.anchoredPosition = new Vector2(0, -134);
         bannerRect.sizeDelta = new Vector2(640, 36);
         Image bannerBg = bannerRect.gameObject.AddComponent<Image>();
         bannerBg.color = new Color32(20, 32, 48, 232);

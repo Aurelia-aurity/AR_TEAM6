@@ -175,6 +175,64 @@ public sealed class TrackingAccuracyImprovementsTests
         Assert.That(upper.x, Is.LessThan(0.45f));
     }
 
+    [Test]
+    public void CameraDeviceSelectorPrioritizesDroidCamAndFallsBackWhenSavedDeviceOffline()
+    {
+        Assert.That(CameraDeviceSelector.ScoreDeviceName("DroidCam Video"),
+            Is.GreaterThan(CameraDeviceSelector.ScoreDeviceName("DroidCam Source 2")));
+        Assert.That(CameraDeviceSelector.ScoreDeviceName("DroidCam Source 2"),
+            Is.GreaterThan(CameraDeviceSelector.ScoreDeviceName("DroidCam")));
+        Assert.That(CameraDeviceSelector.ScoreDeviceName("DroidCam"),
+            Is.GreaterThan(CameraDeviceSelector.ScoreDeviceName("Iriun Webcam")));
+        Assert.That(CameraDeviceSelector.ScoreDeviceName("Iriun Webcam"),
+            Is.GreaterThan(CameraDeviceSelector.ScoreDeviceName("EpocCam Camera")));
+        Assert.That(CameraDeviceSelector.ScoreDeviceName("EpocCam Camera"),
+            Is.GreaterThan(CameraDeviceSelector.ScoreDeviceName("Camo Studio")));
+        Assert.That(CameraDeviceSelector.ScoreDeviceName("Camo Studio"),
+            Is.GreaterThan(CameraDeviceSelector.ScoreDeviceName("Integrated Webcam")));
+    }
+
+    [Test]
+    public void NestedOverlayCanvasesStretchFullScreenWithSafeAreaAndNonOverlappingPills()
+    {
+        var root = new GameObject("RootCanvas", typeof(RectTransform), typeof(Canvas));
+        try
+        {
+            var admin = root.AddComponent<MainAdminPanel>();
+            var hud = root.AddComponent<TrackingStatusHud>();
+            admin.SetVisible(true);
+            typeof(TrackingStatusHud).GetMethod("EnsureUiBuilt", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(hud, null);
+
+            var adminCanvasRect = root.transform.Find("AdminPanelCanvas") as RectTransform;
+            var adminSafeArea = root.transform.Find("AdminPanelCanvas/SafeArea") as RectTransform;
+            var adminPanelRect = root.transform.Find("AdminPanelCanvas/SafeArea/AdminPanel") as RectTransform;
+            Assert.That(adminCanvasRect, Is.Not.Null);
+            Assert.That(adminSafeArea, Is.Not.Null);
+            Assert.That(adminPanelRect, Is.Not.Null);
+            Assert.That(adminCanvasRect.anchorMin, Is.EqualTo(Vector2.zero));
+            Assert.That(adminCanvasRect.anchorMax, Is.EqualTo(Vector2.one));
+            Assert.That(adminCanvasRect.offsetMin, Is.EqualTo(Vector2.zero));
+            Assert.That(adminCanvasRect.offsetMax, Is.EqualTo(Vector2.zero));
+
+            var hudCanvasRect = root.transform.Find("TrackingStatusCanvas") as RectTransform;
+            var leftPill = root.transform.Find("TrackingStatusCanvas/SafeArea/LeftMalletPill") as RectTransform;
+            var rightPill = root.transform.Find("TrackingStatusCanvas/SafeArea/RightMalletPill") as RectTransform;
+            Assert.That(hudCanvasRect, Is.Not.Null);
+            Assert.That(leftPill, Is.Not.Null);
+            Assert.That(rightPill, Is.Not.Null);
+            Assert.That(hudCanvasRect.anchorMin, Is.EqualTo(Vector2.zero));
+            Assert.That(hudCanvasRect.anchorMax, Is.EqualTo(Vector2.one));
+            Assert.That(leftPill.anchoredPosition.y, Is.LessThanOrEqualTo(-90f),
+                "Status pills must sit below AdminColorBar so they never overlap in Admin mode.");
+            Assert.That(rightPill.anchoredPosition.y, Is.LessThanOrEqualTo(-90f));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(root);
+        }
+    }
+
     private static LiveMarkerAxes.Observation CreateObservation(Vector3 origin, double _, float reprojError)
     {
         var obs = new LiveMarkerAxes.Observation

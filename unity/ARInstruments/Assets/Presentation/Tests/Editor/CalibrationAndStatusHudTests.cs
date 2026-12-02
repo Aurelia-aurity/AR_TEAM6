@@ -485,9 +485,9 @@ public sealed class CalibrationAndStatusHudTests
 
         adminPanel.SetVisible(true);
         Text calibrationStatusLabel = adminPanel.transform
-            .Find("AdminPanelCanvas/AdminPanel/CalibrationStatus")?.GetComponent<Text>();
+            .Find("AdminPanelCanvas/SafeArea/AdminPanel/CalibrationStatus")?.GetComponent<Text>();
         Text calibrationButtonLabel = adminPanel.transform
-            .Find("AdminPanelCanvas/AdminPanel/CalibrationButton/Label")?.GetComponent<Text>();
+            .Find("AdminPanelCanvas/SafeArea/AdminPanel/CalibrationButton/Label")?.GetComponent<Text>();
         Assert.That(calibrationStatusLabel, Is.Not.Null);
         Assert.That(calibrationButtonLabel, Is.Not.Null);
 

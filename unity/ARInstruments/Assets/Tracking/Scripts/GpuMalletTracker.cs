@@ -252,6 +252,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
         GameEventBus.OnCalibrationReset += ResetCalibrationToDefaults;
         GameEventBus.OnMalletColorCalibrationUpdated += ApplyColorCalibration;
         GameEventBus.OnMalletColorCalibrationReset += ResetColorCalibrationToDefaults;
+        GameEventBus.OnCameraDeviceSelected += OnCameraDeviceSelected;
         shuttingDown = false;
         cameraCalibrationReady = false;
         configuredRawWidth = 0;
@@ -399,34 +400,125 @@ public sealed class GpuMalletTracker : MonoBehaviour
 
     private bool TrySelectCamera(WebCamDevice[] devices, out WebCamDevice selectedDevice)
     {
-        selectedDevice = devices[0];
-        if (!string.IsNullOrEmpty(cameraDeviceName))
+        selectedDevice = default;
+        if (devices == null || devices.Length == 0)
         {
-            for (int i = 0; i < devices.Length; i++)
-            {
-                if (string.Equals(devices[i].name, cameraDeviceName, StringComparison.Ordinal))
-                {
-                    selectedDevice = devices[i];
-                    return true;
-                }
-            }
-
-            Debug.LogError($"Requested camera '{cameraDeviceName}' was not found. No other camera will be opened. Use Log Available Camera Devices to check the exact name.", this);
             return false;
         }
 
-        // Preserve the existing automatic selection for scenes without an explicit device.
+        if (!CameraDeviceSelector.TryResolvePreferredDevice(
+            devices,
+            cameraDeviceName,
+            out string resolvedName,
+            out bool fellBackToAuto))
+        {
+            return false;
+        }
+
         for (int i = 0; i < devices.Length; i++)
         {
-            if (devices[i].isFrontFacing)
+            if (string.Equals(devices[i].name, resolvedName, StringComparison.Ordinal))
             {
                 selectedDevice = devices[i];
-                break;
+                if (fellBackToAuto)
+                {
+                    Debug.LogWarning(
+                        $"Requested camera '{cameraDeviceName}' is offline; falling back to '{selectedDevice.name}'.",
+                        this);
+                }
+                else if (string.IsNullOrEmpty(cameraDeviceName))
+                {
+                    Debug.Log(
+                        $"Camera Device Name is automatic; selected '{selectedDevice.name}' by priority.",
+                        this);
+                }
+
+                return true;
             }
         }
 
-        Debug.LogWarning("Camera Device Name is empty; selecting a camera automatically. Set the exact phone camera name for live input.", this);
-        return true;
+        return false;
+    }
+
+    private void OnCameraDeviceSelected(string deviceName)
+    {
+        SwitchCameraDevice(deviceName);
+    }
+
+    /// <summary>
+    /// Hot-swaps the active WebCamTexture when the resolved target device changes at runtime.
+    /// </summary>
+    public void SwitchCameraDevice(string requestedDeviceName)
+    {
+        string nextRequested = requestedDeviceName ?? string.Empty;
+        cameraDeviceName = nextRequested;
+
+        if (shuttingDown || !isActiveAndEnabled || webCam == null)
+        {
+            return;
+        }
+
+        WebCamDevice[] devices = WebCamTexture.devices;
+        if (!TrySelectCamera(devices, out WebCamDevice selectedDevice))
+        {
+            return;
+        }
+
+        if (string.Equals(webCam.deviceName, selectedDevice.name, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        Debug.Log($"GpuMalletTracker hot-switching camera: '{webCam.deviceName}' -> '{selectedDevice.name}'.", this);
+
+        if (sessionId != Guid.Empty && !terminalStatePublished)
+        {
+            PublishCameraInputState(CameraInputState.Stopped, CameraInputError.None);
+        }
+
+        for (int i = 0; i < ReadbackSlotCount; i++)
+        {
+            if (readbackPending[i])
+            {
+                if (readbackRequestActive[i] && !readbackRequests[i].done)
+                {
+                    readbackRequests[i].WaitForCompletion();
+                }
+
+                readbackPending[i] = false;
+            }
+
+            readbackRequestActive[i] = false;
+            readbackRequests[i] = default;
+            dispatchSessions[i] = Guid.Empty;
+        }
+
+        webCam.Stop();
+        webCam = null;
+
+        hasPrevFrame = false;
+        cameraCalibrationReady = false;
+        configuredRawWidth = 0;
+        configuredRawHeight = 0;
+        configuredWidth = 0;
+        configuredHeight = 0;
+        configuredRotation = 0;
+        configuredVerticallyMirrored = false;
+        recalibrationRequired = false;
+        cameraStreamingPublished = false;
+        terminalStatePublished = false;
+        frameSequence = 0;
+        ClearAllFilters();
+        ClearTrackedSampleHistory();
+
+        sessionId = Guid.NewGuid();
+        PrepareCalibrationForDevice(selectedDevice.name, sessionId);
+        frontFacingCamera = selectedDevice.isFrontFacing;
+        webCam = new WebCamTexture(selectedDevice.name, 1280, 720, 60);
+        webCam.Play();
+        sessionStartMs = Time.realtimeSinceStartupAsDouble * 1000.0;
+        lastFrameReceivedMs = sessionStartMs;
+        PublishCameraInputState(CameraInputState.Waiting, CameraInputError.None, null, sessionStartMs);
     }
 
     private void Update()
@@ -1503,6 +1595,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
         GameEventBus.OnCalibrationReset -= ResetCalibrationToDefaults;
         GameEventBus.OnMalletColorCalibrationUpdated -= ApplyColorCalibration;
         GameEventBus.OnMalletColorCalibrationReset -= ResetColorCalibrationToDefaults;
+        GameEventBus.OnCameraDeviceSelected -= OnCameraDeviceSelected;
         ReleaseResources();
     }
 
