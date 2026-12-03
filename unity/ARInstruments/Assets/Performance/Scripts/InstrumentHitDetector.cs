@@ -27,6 +27,17 @@ public sealed class InstrumentHitDetector : MonoBehaviour
 
     [SerializeField] private Transform jangguRoot;
     [SerializeField] private Transform bukRoot;
+    [SerializeField] private Camera projectionCamera;
+    [SerializeField] private bool use2DImpulseTrigger = true;
+
+    [Header("2D Impulse Trigger")]
+    [SerializeField, Min(0.05f)] private float minApproachSpeed = 0.75f;
+    [SerializeField, Min(0.5f)] private float maxApproachSpeed = 4.5f;
+    [SerializeField, Range(0.05f, 0.95f)] private float decelRatio = 0.48f;
+    [SerializeField, Min(0.0f)] private float impulseMinHitIntervalMs = 65.0f;
+    [SerializeField, Min(0.0f)] private float zonePadding = 0.02f;
+
+    [Header("3D Surface Crossing (Fallback)")]
     [SerializeField, Min(0.05f)] private float rearmDistance = 0.2f;
     [SerializeField, Min(0.1f)] private float minVelocityToTrigger = 1.2f;
     [SerializeField, Min(0.5f)] private float maxVelocityToMap = 12.0f;
@@ -35,30 +46,51 @@ public sealed class InstrumentHitDetector : MonoBehaviour
     [SerializeField, Min(0.0f)] private float peakVelocityWindowMs = 45.0f;
 
     private HitDetectionCore core;
+    private ScreenSpaceHitDetector screenSpaceDetector;
     private readonly List<GameObject> spawnedSurfaces = new List<GameObject>();
 
     public int ActivePadCount { get; private set; }
+    public bool IsUsing2DImpulseTrigger => screenSpaceDetector != null;
 
     private void OnEnable()
     {
-        core = new HitDetectionCore
+        if (use2DImpulseTrigger && projectionCamera != null)
         {
-            RearmDistance = rearmDistance,
-            MinVelocityToTrigger = minVelocityToTrigger,
-            MaxVelocityToMap = maxVelocityToMap,
-            MaxTrackingGapMs = maxTrackingGapMs,
-            MinHitIntervalMs = minHitIntervalMs,
-            PeakVelocityWindowMs = peakVelocityWindowMs
-        };
+            screenSpaceDetector = new ScreenSpaceHitDetector
+            {
+                ProjectionCamera = projectionCamera,
+                MinApproachSpeed = minApproachSpeed,
+                MaxApproachSpeed = maxApproachSpeed,
+                DecelRatio = decelRatio,
+                MinHitIntervalMs = impulseMinHitIntervalMs,
+                ZonePadding = zonePadding,
+                MaxTrackingGapMs = maxTrackingGapMs
+            };
+        }
+        else
+        {
+            core = new HitDetectionCore
+            {
+                RearmDistance = rearmDistance,
+                MinVelocityToTrigger = minVelocityToTrigger,
+                MaxVelocityToMap = maxVelocityToMap,
+                MaxTrackingGapMs = maxTrackingGapMs,
+                MinHitIntervalMs = minHitIntervalMs,
+                PeakVelocityWindowMs = peakVelocityWindowMs
+            };
+        }
 
         RebuildPads(GameEventBus.SelectedInstrument);
-        core.Subscribe();
+        screenSpaceDetector?.Subscribe();
+        core?.Subscribe();
         GameEventBus.OnInstrumentSelected += RebuildPads;
     }
 
     private void OnDisable()
     {
         GameEventBus.OnInstrumentSelected -= RebuildPads;
+        screenSpaceDetector?.Dispose();
+        screenSpaceDetector = null;
         core?.Dispose();
         core = null;
         DestroySpawnedSurfaces();
@@ -67,12 +99,13 @@ public sealed class InstrumentHitDetector : MonoBehaviour
 
     public void RebuildPads(InstrumentType instrument)
     {
-        if (core == null)
+        if (core == null && screenSpaceDetector == null)
         {
             return;
         }
 
-        core.ClearPads();
+        screenSpaceDetector?.ClearZones();
+        core?.ClearPads();
         DestroySpawnedSurfaces();
         ActivePadCount = 0;
 
@@ -101,11 +134,31 @@ public sealed class InstrumentHitDetector : MonoBehaviour
         for (int i = 0; i < specs.Length; i++)
         {
             (string meshName, string padId, float outwardSign) = specs[i];
-            InstrumentPad pad = CreatePad(root, meshes, meshName, padId, outwardSign);
-            if (pad != null)
+            if (screenSpaceDetector != null)
             {
-                core.RegisterPad(pad);
+                MeshFilter head = Array.Find(meshes, mesh => mesh != null && mesh.name == meshName);
+                if (head == null || head.sharedMesh == null)
+                {
+                    Debug.LogWarning($"InstrumentHitDetector could not find mesh '{meshName}' under '{root.name}'.", this);
+                    continue;
+                }
+
+                screenSpaceDetector.RegisterZone(new ScreenSpaceZone
+                {
+                    PadId = padId,
+                    MeshFilter = head,
+                    IsInner = meshName.EndsWith("Inner", StringComparison.Ordinal)
+                });
                 ActivePadCount++;
+            }
+            else
+            {
+                InstrumentPad pad = CreatePad(root, meshes, meshName, padId, outwardSign);
+                if (pad != null)
+                {
+                    core.RegisterPad(pad);
+                    ActivePadCount++;
+                }
             }
         }
     }

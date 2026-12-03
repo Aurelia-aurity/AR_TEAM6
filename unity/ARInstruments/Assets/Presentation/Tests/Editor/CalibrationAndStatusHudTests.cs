@@ -497,8 +497,8 @@ public sealed class CalibrationAndStatusHudTests
         double defaultAreaMax = GetPropertyValue<double>(tracker, "DefaultAreaMax");
         Assert.That(defaultPixelMin, Is.EqualTo(new Vector2(80f, 60f)));
         Assert.That(defaultPixelMax, Is.EqualTo(new Vector2(1200f, 660f)));
-        Assert.That(defaultAreaMin, Is.EqualTo(100.0).Within(0.01));
-        Assert.That(defaultAreaMax, Is.EqualTo(3000.0).Within(0.01));
+        Assert.That(defaultAreaMin, Is.EqualTo(50.0).Within(0.01));
+        Assert.That(defaultAreaMax, Is.EqualTo(12000.0).Within(0.01));
 
         Texture2D frameTextureB = null;
         Texture2D frameTextureA = null;

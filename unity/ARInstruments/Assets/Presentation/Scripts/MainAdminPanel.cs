@@ -254,9 +254,10 @@ public sealed class MainAdminPanel : MonoBehaviour
         }
 
         double nowMs = Time.realtimeSinceStartupAsDouble * 1000.0;
-        double t0 = Math.Max(nowMs, lastDiagnosticTimestampMs + 30.0);
+        double t0 = Math.Max(nowMs, lastDiagnosticTimestampMs + 80.0);
         double t1 = t0 + 20.0;
-        lastDiagnosticTimestampMs = t1;
+        double t2 = t1 + 20.0;
+        lastDiagnosticTimestampMs = t2;
 
         Bounds boundsA = meshA.sharedMesh.bounds;
         Vector3 centerA = headA.TransformPoint(new Vector3(boundsA.max.x, boundsA.center.y, boundsA.center.z));
@@ -299,6 +300,24 @@ public sealed class MainAdminPanel : MonoBehaviour
                 Position = centerA - outwardA * 0.08f,
                 Confidence = 1f,
                 TimestampMs = t1,
+                ContextVersion = version
+            });
+        // Rebound / deceleration frame triggers 2D impulse detection while staying locked in 3D mode.
+        GameEventBus.OnMalletsTracked?.Invoke(
+            new MalletState
+            {
+                MalletId = 0,
+                Position = centerB + outwardB * 0.02f,
+                Confidence = 1f,
+                TimestampMs = t2,
+                ContextVersion = version
+            },
+            new MalletState
+            {
+                MalletId = 1,
+                Position = centerA + outwardA * 0.02f,
+                Confidence = 1f,
+                TimestampMs = t2,
                 ContextVersion = version
             });
     }

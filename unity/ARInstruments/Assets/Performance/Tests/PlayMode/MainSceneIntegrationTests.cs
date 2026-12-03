@@ -248,6 +248,9 @@ public sealed class MainSceneIntegrationTests
         GameEventBus.OnMalletsTracked?.Invoke(
             new MalletState { MalletId = 0, Position = surfaceB - outwardB * 0.08f, Confidence = 1f, TimestampMs = baseTimestampMs + 20.0, ContextVersion = version },
             new MalletState { MalletId = 1, Position = surfaceA - outwardA * 0.08f, Confidence = 1f, TimestampMs = baseTimestampMs + 20.0, ContextVersion = version });
+        GameEventBus.OnMalletsTracked?.Invoke(
+            new MalletState { MalletId = 0, Position = surfaceB + outwardB * 0.02f, Confidence = 1f, TimestampMs = baseTimestampMs + 40.0, ContextVersion = version },
+            new MalletState { MalletId = 1, Position = surfaceA + outwardA * 0.02f, Confidence = 1f, TimestampMs = baseTimestampMs + 40.0, ContextVersion = version });
     }
 
     private static void PublishWorldStrike(Vector3 surfacePoint, Vector3 outward, int malletId, double baseTimestampMs)
@@ -268,17 +271,28 @@ public sealed class MainSceneIntegrationTests
             TimestampMs = baseTimestampMs + 20.0,
             ContextVersion = GameEventBus.ContextVersion
         };
+        var third = new MalletState
+        {
+            MalletId = malletId,
+            Position = surfacePoint + outward * 0.02f,
+            Confidence = 1f,
+            TimestampMs = baseTimestampMs + 40.0,
+            ContextVersion = GameEventBus.ContextVersion
+        };
         var missingFirst = new MalletState { MalletId = 1 - malletId, TimestampMs = baseTimestampMs, ContextVersion = GameEventBus.ContextVersion };
         var missingSecond = new MalletState { MalletId = 1 - malletId, TimestampMs = baseTimestampMs + 20.0, ContextVersion = GameEventBus.ContextVersion };
+        var missingThird = new MalletState { MalletId = 1 - malletId, TimestampMs = baseTimestampMs + 40.0, ContextVersion = GameEventBus.ContextVersion };
         if (malletId == 0)
         {
             GameEventBus.OnMalletsTracked?.Invoke(first, missingFirst);
             GameEventBus.OnMalletsTracked?.Invoke(second, missingSecond);
+            GameEventBus.OnMalletsTracked?.Invoke(third, missingThird);
         }
         else
         {
             GameEventBus.OnMalletsTracked?.Invoke(missingFirst, first);
             GameEventBus.OnMalletsTracked?.Invoke(missingSecond, second);
+            GameEventBus.OnMalletsTracked?.Invoke(missingThird, third);
         }
     }
 
@@ -287,46 +301,7 @@ public sealed class MainSceneIntegrationTests
         Bounds bounds = headAInner.GetComponent<MeshFilter>().sharedMesh.bounds;
         Vector3 surfacePoint = headAInner.TransformPoint(new Vector3(bounds.max.x, bounds.center.y, bounds.center.z));
         Vector3 outward = headAInner.TransformDirection(Vector3.right).normalized;
-
-        var first = new MalletState
-        {
-            MalletId = malletId,
-            Position = surfacePoint + outward * 0.25f,
-            Confidence = 1f,
-            TimestampMs = baseTimestampMs,
-            ContextVersion = GameEventBus.ContextVersion
-        };
-        var second = new MalletState
-        {
-            MalletId = malletId,
-            Position = surfacePoint - outward * 0.08f,
-            Confidence = 1f,
-            TimestampMs = baseTimestampMs + 20.0,
-            ContextVersion = GameEventBus.ContextVersion
-        };
-        var missingFirst = new MalletState
-        {
-            MalletId = 1 - malletId,
-            TimestampMs = baseTimestampMs,
-            ContextVersion = GameEventBus.ContextVersion
-        };
-        var missingSecond = new MalletState
-        {
-            MalletId = 1 - malletId,
-            TimestampMs = baseTimestampMs + 20.0,
-            ContextVersion = GameEventBus.ContextVersion
-        };
-
-        if (malletId == 0)
-        {
-            GameEventBus.OnMalletsTracked?.Invoke(first, missingFirst);
-            GameEventBus.OnMalletsTracked?.Invoke(second, missingSecond);
-        }
-        else
-        {
-            GameEventBus.OnMalletsTracked?.Invoke(missingFirst, first);
-            GameEventBus.OnMalletsTracked?.Invoke(missingSecond, second);
-        }
+        PublishWorldStrike(surfacePoint, outward, malletId, baseTimestampMs);
     }
 
     private static Transform FindChildByName(Transform root, string targetName)

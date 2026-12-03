@@ -60,8 +60,8 @@ public sealed class GpuMalletTracker : MonoBehaviour
     [Header("World calibration")]
     public Vector2 pixelMin = new Vector2(200.0f, 200.0f);
     public Vector2 pixelMax = new Vector2(1080.0f, 520.0f);
-    public double areaMin = 100.0;
-    public double areaMax = 3000.0;
+    public double areaMin = 50.0;
+    public double areaMax = 12000.0;
     public Vector3 worldMin = new Vector3(-5.0f, -3.0f, 0.0f);
     public Vector3 worldMax = new Vector3(5.0f, 3.0f, 2.0f);
 
@@ -1182,6 +1182,8 @@ public sealed class GpuMalletTracker : MonoBehaviour
         {
             prevFrameRt = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32)
             {
+                useMipMap = false,
+                autoGenerateMips = false,
                 enableRandomWrite = false,
                 filterMode = FilterMode.Point,
                 wrapMode = TextureWrapMode.Clamp
