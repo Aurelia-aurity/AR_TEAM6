@@ -113,21 +113,16 @@ public static class MainSceneBuilder
 
     private static void ConfigureBukVibration(GameObject buk)
     {
-        if (buk.GetComponent<HitRegionVibration>() != null)
-        {
-            return;
-        }
-
         var definitions = new[]
         {
-            (id: "buk_head_a_inner", node: "Head_A_Inner", normal: Vector3.right),
-            (id: "buk_head_a_outer", node: "Head_A_Outer", normal: Vector3.right),
-            (id: "buk_head_b_inner", node: "Head_B_Inner", normal: Vector3.left),
-            (id: "buk_head_b_outer", node: "Head_B_Outer", normal: Vector3.left)
+            (id: "buk_head_a_inner", node: "Head_A_Inner"),
+            (id: "buk_head_a_outer", node: "Head_A_Outer"),
+            (id: "buk_head_b_inner", node: "Head_B_Inner"),
+            (id: "buk_head_b_outer", node: "Head_B_Outer")
         };
 
         Transform[] nodes = buk.GetComponentsInChildren<Transform>(true);
-        var vibration = buk.AddComponent<HitRegionVibration>();
+        var vibration = buk.GetComponent<HitRegionVibration>() ?? buk.AddComponent<HitRegionVibration>();
         var serialized = new SerializedObject(vibration);
         SerializedProperty regions = serialized.FindProperty("regions");
         regions.arraySize = definitions.Length;
@@ -135,8 +130,14 @@ public static class MainSceneBuilder
         {
             SerializedProperty element = regions.GetArrayElementAtIndex(i);
             element.FindPropertyRelative("RegionId").stringValue = definitions[i].id;
-            element.FindPropertyRelative("Target").objectReferenceValue = nodes.Single(t => t.name == definitions[i].node);
-            element.FindPropertyRelative("LocalNormal").vector3Value = definitions[i].normal;
+            Transform target = nodes.Single(t => t.name == definitions[i].node);
+            string oppositeName = definitions[i].node.StartsWith("Head_A_") ? "Head_B_Inner" : "Head_A_Inner";
+            Transform opposite = nodes.Single(t => t.name == oppositeName);
+            Vector3 centre = target.TransformPoint(target.GetComponent<MeshFilter>().sharedMesh.bounds.center);
+            Vector3 oppositeCentre = opposite.TransformPoint(opposite.GetComponent<MeshFilter>().sharedMesh.bounds.center);
+            Vector3 localNormal = target.localToWorldMatrix.transpose.MultiplyVector((centre - oppositeCentre).normalized).normalized;
+            element.FindPropertyRelative("Target").objectReferenceValue = target;
+            element.FindPropertyRelative("LocalNormal").vector3Value = localNormal;
         }
 
         serialized.ApplyModifiedPropertiesWithoutUndo();

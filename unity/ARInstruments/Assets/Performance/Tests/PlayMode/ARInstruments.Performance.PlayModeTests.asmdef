@@ -1,6 +1,6 @@
 {
     "name": "ARInstruments.Performance.PlayModeTests",
-    "references": ["ARInstruments.Shared", "ARInstruments.Performance", "Unity.ugui"],
+    "references": ["ARInstruments.Shared", "ARInstruments.Performance", "ARInstruments.Presentation", "Unity.ugui"],
     "optionalUnityReferences": ["TestAssemblies"],
     "autoReferenced": false
 }

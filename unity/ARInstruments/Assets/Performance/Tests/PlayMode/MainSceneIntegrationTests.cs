@@ -204,9 +204,7 @@ public sealed class MainSceneIntegrationTests
 
         GameObject janggu = GameObject.Find("Janggu");
         Transform headA = FindChildByName(janggu.transform, "Head_A_Inner");
-        Bounds bounds = headA.GetComponent<MeshFilter>().sharedMesh.bounds;
-        Vector3 oldSurfacePoint = headA.TransformPoint(new Vector3(bounds.max.x, bounds.center.y, bounds.center.z));
-        Vector3 oldOutward = headA.TransformDirection(Vector3.right).normalized;
+        GetHeadSurface(headA, out Vector3 oldSurfacePoint, out Vector3 oldOutward);
 
         janggu.transform.position += new Vector3(0.45f, 0f, 0f);
         yield return null;
@@ -220,7 +218,9 @@ public sealed class MainSceneIntegrationTests
             PublishWorldStrike(oldSurfacePoint, oldOutward, malletId: 0, baseTimestampMs: nowMs + 10.0);
             Assert.That(hits, Is.Empty, "Old world position must not register hits after moving instrument.");
 
-            // Striking new position must register 1 hit (exceed 150ms tracking gap for a fresh stroke).
+            // These are independent attempts. Recovery intentionally joins samples even after long gaps.
+            UnityEngine.Object.FindFirstObjectByType<InstrumentHitDetector>().RebuildPads(InstrumentType.Janggu);
+            // Striking the new position must register one hit.
             PublishStrikeAcrossHeadAInner(headA, malletId: 0, baseTimestampMs: nowMs + 250.0);
             Assert.That(hits, Has.Count.EqualTo(1));
             Assert.That(hits[0].InstrumentId, Is.EqualTo("janggu_head_a_inner"));
@@ -231,15 +231,71 @@ public sealed class MainSceneIntegrationTests
         }
     }
 
+    [UnityTest]
+    public IEnumerator MainScene_LeatherRegionsRespectGeometryAndVibrateInwardForBothInstruments()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode(
+            MainScenePath, new LoadSceneParameters(LoadSceneMode.Single));
+        yield return null;
+        var detector = UnityEngine.Object.FindFirstObjectByType<InstrumentHitDetector>();
+        Transform instruments = GameObject.Find("Instruments").transform;
+        var hits = new List<HitEvent>();
+        GameEventBus.OnValidHit += hits.Add;
+        try
+        {
+            foreach (InstrumentType instrument in new[] { InstrumentType.Janggu, InstrumentType.Buk })
+            {
+                GameEventBus.PublishInstrumentSelected(instrument);
+                Transform model = instruments.Find(instrument.ToString());
+                foreach (string side in new[] { "A", "B" })
+                {
+                    Transform inner = FindChildByName(model, $"Head_{side}_Inner");
+                    Transform outer = FindChildByName(model, $"Head_{side}_Outer");
+                    float innerRadius = inner.GetComponent<MeshFilter>().sharedMesh.bounds.extents.y * inner.lossyScale.y;
+                    float outerRadius = outer.GetComponent<MeshFilter>().sharedMesh.bounds.extents.y * outer.lossyScale.y;
+                    Vector3 tangent = inner.TransformDirection(Vector3.forward);
+                    Vector3 up = inner.TransformDirection(Vector3.up);
+                    string prefix = instrument.ToString().ToLowerInvariant() + $"_head_{side.ToLowerInvariant()}_";
+                    CheckStroke(Vector3.zero, "inner");
+                    CheckStroke(tangent * ((innerRadius + outerRadius) * .5f), "outer");
+                    CheckStroke((tangent + up) * (innerRadius * .8f), "outer");
+                    CheckStroke((tangent + up) * (outerRadius * .9f), null);
+                    CheckStroke(Vector3.zero, null, true);
+
+                    void CheckStroke(Vector3 offset, string region, bool withdrawal = false)
+                    {
+                        var vibration = model.GetComponentInChildren<HitRegionVibration>();
+                        vibration.enabled = false;
+                        vibration.enabled = true;
+                        detector.RebuildPads(instrument);
+                        Assert.That(detector.ActivePadCount, Is.EqualTo(4));
+                        GetHeadSurface(inner, out Vector3 point, out Vector3 outward);
+                        Transform target = region == "outer" ? outer : inner;
+                        Vector3 beforePosition = target.position;
+                        int before = hits.Count;
+                        PublishWorldStrike(point + offset, withdrawal ? -outward : outward, 0, 100);
+                        Assert.That(hits.Count - before, Is.EqualTo(region == null ? 0 : 1), $"{prefix}/{offset}/{withdrawal}");
+                        if (region != null)
+                        {
+                            Assert.That(hits[hits.Count - 1].InstrumentId, Is.EqualTo(prefix + region));
+                            Assert.That(Vector3.Dot(target.position - beforePosition, outward), Is.LessThan(-.0001f),
+                                "The leather must initially vibrate into the drum.");
+                        }
+                    }
+                }
+            }
+        }
+        finally { GameEventBus.OnValidHit -= hits.Add; }
+        detector.enabled = false;
+        Assert.That(detector.ActivePadCount, Is.Zero);
+        yield return null;
+        Assert.That(instruments.GetComponentsInChildren<Transform>(true).Any(t => t.name.EndsWith(" Strike Surface")), Is.False);
+    }
+
     private static void PublishSimultaneousDualStrike(Transform headA, Transform headB, double baseTimestampMs)
     {
-        Bounds boundsA = headA.GetComponent<MeshFilter>().sharedMesh.bounds;
-        Vector3 surfaceA = headA.TransformPoint(new Vector3(boundsA.max.x, boundsA.center.y, boundsA.center.z));
-        Vector3 outwardA = headA.TransformDirection(Vector3.right).normalized;
-
-        Bounds boundsB = headB.GetComponent<MeshFilter>().sharedMesh.bounds;
-        Vector3 surfaceB = headB.TransformPoint(new Vector3(boundsB.min.x, boundsB.center.y, boundsB.center.z));
-        Vector3 outwardB = headB.TransformDirection(Vector3.left).normalized;
+        GetHeadSurface(headA, out Vector3 surfaceA, out Vector3 outwardA);
+        GetHeadSurface(headB, out Vector3 surfaceB, out Vector3 outwardB);
 
         long version = GameEventBus.ContextVersion;
         GameEventBus.OnMalletsTracked?.Invoke(
@@ -284,9 +340,7 @@ public sealed class MainSceneIntegrationTests
 
     private static void PublishStrikeAcrossHeadAInner(Transform headAInner, int malletId, double baseTimestampMs)
     {
-        Bounds bounds = headAInner.GetComponent<MeshFilter>().sharedMesh.bounds;
-        Vector3 surfacePoint = headAInner.TransformPoint(new Vector3(bounds.max.x, bounds.center.y, bounds.center.z));
-        Vector3 outward = headAInner.TransformDirection(Vector3.right).normalized;
+        GetHeadSurface(headAInner, out Vector3 surfacePoint, out Vector3 outward);
 
         var first = new MalletState
         {
@@ -327,6 +381,26 @@ public sealed class MainSceneIntegrationTests
             GameEventBus.OnMalletsTracked?.Invoke(missingFirst, first);
             GameEventBus.OnMalletsTracked?.Invoke(missingSecond, second);
         }
+    }
+
+    private static void GetHeadSurface(Transform head, out Vector3 point, out Vector3 outward)
+    {
+        string oppositeName = head.name.StartsWith("Head_A_") ? "Head_B_Inner" : "Head_A_Inner";
+        Transform ancestor = head.parent;
+        Transform opposite = null;
+        while (ancestor != null && opposite == null)
+        {
+            opposite = FindChildByName(ancestor, oppositeName);
+            ancestor = ancestor.parent;
+        }
+        Assert.That(opposite, Is.Not.Null);
+        Bounds bounds = head.GetComponent<MeshFilter>().sharedMesh.bounds;
+        Vector3 centre = head.TransformPoint(bounds.center);
+        Vector3 oppositeCentre = opposite.TransformPoint(opposite.GetComponent<MeshFilter>().sharedMesh.bounds.center);
+        outward = (centre - oppositeCentre).normalized;
+        Vector3 local = bounds.center;
+        local.x = Vector3.Dot(head.TransformDirection(Vector3.right), outward) > 0 ? bounds.max.x : bounds.min.x;
+        point = head.TransformPoint(local);
     }
 
     private static Transform FindChildByName(Transform root, string targetName)
