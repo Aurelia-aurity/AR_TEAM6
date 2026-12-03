@@ -4,10 +4,12 @@ using UnityEngine;
 public sealed class JangguSoundProfileTests
 {
     [TestCase(0f, 2)]
-    [TestCase(0.3299f, 2)]
-    [TestCase(0.33f, 1)]
-    [TestCase(0.6599f, 1)]
-    [TestCase(0.66f, 0)]
+    [TestCase(0.15f, 2)]
+    [TestCase(0.1799f, 2)]
+    [TestCase(0.18f, 1)]
+    [TestCase(0.2999f, 1)]
+    [TestCase(0.30f, 0)]
+    [TestCase(0.32f, 0)]
     [TestCase(1f, 0)]
     public void HitForce_SelectsExpectedStrengthIndex(float force, int expectedIndex)
     {

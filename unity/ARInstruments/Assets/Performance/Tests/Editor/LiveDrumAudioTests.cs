@@ -28,7 +28,7 @@ public sealed class LiveDrumAudioTests
         // Distinct pitches make the sample index observable on the pooled voice.
         var tunedBuk = Object.Instantiate(buk);
         float[] pitches = { 1.2f, .9f, .7f };
-        float[] forces = { .85f, .5f, .2f };
+        float[] forces = { .85f, .24f, .15f };
         for (int i = 0; i < pitches.Length; i++) tunedBuk.SetPitch(i, pitches[i]);
         audio.SetBukProfile(tunedBuk);
         long version = GameEventBus.ContextVersion + 1;
@@ -39,13 +39,13 @@ public sealed class LiveDrumAudioTests
             foreach (string region in new[] { "buk_head_a_inner", "buk_head_b_inner" })
                 for (int i = 0; i < forces.Length; i++)
                     AssertSingleVoiceForHit(audio, version, region, forces[i], pitches[i]);
-            AssertSingleVoiceForHit(audio, version, "janggu_head_b_inner", .5f,
+            AssertSingleVoiceForHit(audio, version, "janggu_head_b_inner", .24f,
                 janggu.GetPitch(janggu.SecondarySampleOffset + 1));
             // Live play now emits outer-region events through these existing sound mappings.
             foreach (string region in new[] { "buk_head_a_outer", "buk_head_b_outer" })
                 AssertSingleVoiceForHit(audio, version, region, .5f,
                     janggu.GetPitch(janggu.SecondarySampleOffset + 1) * .92f);
-            AssertSingleVoiceForHit(audio, version, "janggu_head_a_outer", .5f,
+            AssertSingleVoiceForHit(audio, version, "janggu_head_a_outer", .24f,
                 janggu.GetPitch(1) * 1.06f);
             AssertSingleVoiceForHit(audio, version, "janggu_head_b_outer", .5f,
                 janggu.GetPitch(janggu.SecondarySampleOffset + 1) * 1.05f);
