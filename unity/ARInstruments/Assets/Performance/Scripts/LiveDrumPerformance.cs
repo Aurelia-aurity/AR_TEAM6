@@ -32,9 +32,11 @@ public sealed class LiveDrumPerformance : MonoBehaviour
             InstrumentType.Buk => "buk",
             _ => null
         };
-        bool ready = regionPrefix != null && DrumStrikeSurfaces.TryCreate(context.Model,
+        bool ready = regionPrefix != null && DrumStrikeSurfaces.TryCreateWithOuterRegions(context.Model,
             new DrumHeadDefinition("Head_A_Inner", $"{regionPrefix}_head_a_inner"),
-            new DrumHeadDefinition("Head_B_Inner", $"{regionPrefix}_head_b_inner"), out surfaces);
+            new DrumHeadDefinition("Head_B_Inner", $"{regionPrefix}_head_b_inner"),
+            new DrumHeadDefinition("Head_A_Outer", $"{regionPrefix}_head_a_outer"),
+            new DrumHeadDefinition("Head_B_Outer", $"{regionPrefix}_head_b_outer"), out surfaces);
         if (ready)
         {
             hits = new InstrumentHitRuntime(surfaces.Pads);

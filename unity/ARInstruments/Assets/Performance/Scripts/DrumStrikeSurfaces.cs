@@ -15,7 +15,7 @@ public readonly struct DrumHeadDefinition
     }
 }
 
-/// <summary>Owns two generated strike surfaces, independently of cameras, input and preview UI.</summary>
+/// <summary>Owns generated strike surfaces, independently of cameras, input and preview UI.</summary>
 public sealed class DrumStrikeSurfaces : IDisposable
 {
     public InstrumentPad PadA { get; }
@@ -23,11 +23,13 @@ public sealed class DrumStrikeSurfaces : IDisposable
     public IReadOnlyList<InstrumentPad> Pads { get; }
     private bool disposed;
 
-    private DrumStrikeSurfaces(InstrumentPad padA, InstrumentPad padB)
+    private DrumStrikeSurfaces(InstrumentPad padA, InstrumentPad padB, params InstrumentPad[] outerPads)
     {
         PadA = padA;
         PadB = padB;
-        Pads = Array.AsReadOnly(new[] { padA, padB });
+        var pads = new List<InstrumentPad> { padA, padB };
+        pads.AddRange(outerPads);
+        Pads = pads.AsReadOnly();
     }
 
     public static bool TryCreate(Transform model, DrumHeadDefinition definitionA,
@@ -76,12 +78,50 @@ public sealed class DrumStrikeSurfaces : IDisposable
         };
     }
 
+    /// <summary>Creates separate circular centres and annular outer leather regions for live play.</summary>
+    public static bool TryCreateWithOuterRegions(Transform model, DrumHeadDefinition innerA,
+        DrumHeadDefinition innerB, DrumHeadDefinition outerA, DrumHeadDefinition outerB,
+        out DrumStrikeSurfaces surfaces)
+    {
+        surfaces = null;
+        if (!model) return false;
+        var definitions = new[] { innerA, innerB, outerA, outerB };
+        var ids = new HashSet<string>();
+        var heads = new MeshFilter[4];
+        MeshFilter[] meshes = model.GetComponentsInChildren<MeshFilter>();
+        for (int i = 0; i < definitions.Length; i++)
+        {
+            if (string.IsNullOrWhiteSpace(definitions[i].RegionId) || !ids.Add(definitions[i].RegionId))
+                return false;
+            heads[i] = Array.Find(meshes, mesh => mesh.name == definitions[i].MeshName);
+            if (!heads[i] || !heads[i].sharedMesh) return false;
+            for (int j = 0; j < i; j++) if (heads[i] == heads[j]) return false;
+        }
+
+        InstrumentPad a = CreatePad(model, heads[0], heads[1], innerA.RegionId);
+        InstrumentPad b = CreatePad(model, heads[1], heads[0], innerB.RegionId);
+        InstrumentPad ringA = CreatePad(model, heads[2], heads[1], outerA.RegionId);
+        InstrumentPad ringB = CreatePad(model, heads[3], heads[0], outerB.RegionId);
+        SetCircularBoundary(a, PadShape.Circle, 0f);
+        SetCircularBoundary(b, PadShape.Circle, 0f);
+        SetCircularBoundary(ringA, PadShape.Annulus, a.OuterRadius);
+        SetCircularBoundary(ringB, PadShape.Annulus, b.OuterRadius);
+        surfaces = new DrumStrikeSurfaces(a, b, ringA, ringB);
+        return true;
+    }
+
+    private static void SetCircularBoundary(InstrumentPad pad, PadShape shape, float innerRadius)
+    {
+        pad.Shape = shape;
+        pad.InnerRadius = innerRadius;
+        pad.OuterRadius = Mathf.Min(pad.HitBox2D.width, pad.HitBox2D.height) * .5f;
+    }
+
     public void Dispose()
     {
         if (disposed) return;
         disposed = true;
-        DestroySurface(PadA.HitSurface);
-        DestroySurface(PadB.HitSurface);
+        foreach (InstrumentPad pad in Pads) DestroySurface(pad.HitSurface);
     }
 
     private static void DestroySurface(Transform surface)

@@ -101,7 +101,7 @@ public sealed class LiveJangguSession : MonoBehaviour
 
         if (!trackingReady || !performanceReady)
         {
-            string error = trackingReady ? "선택한 악기의 양쪽 안쪽 타격면을 찾을 수 없습니다."
+            string error = trackingReady ? "선택한 악기의 양쪽 가죽 타격면을 찾을 수 없습니다."
                 : "채 추적 카메라의 연결과 보정 상태를 확인해 주세요.";
             ReleasePlayContext();
             controls.CompleteRunRequest(id, false, error);
