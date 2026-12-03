@@ -34,6 +34,7 @@ public sealed class ScreenSpaceHitDetector : IDisposable
     public float ZonePadding { get; set; } = 0.02f;
     public double MaxTrackingGapMs { get; set; } = 150.0;
     public float VelocitySmoothing { get; set; } = 0.65f;
+    public bool DebugHitLogs { get; set; } = false;
 
     private readonly List<ScreenSpaceZone> zones = new List<ScreenSpaceZone>(8);
     private readonly Mallet2DState leftMallet = new Mallet2DState();
@@ -246,6 +247,7 @@ public sealed class ScreenSpaceHitDetector : IDisposable
         mallet.GetPeakApproach(timestampMs, PeakWindowMs, out float peakSpeed, out Vector2 peakDir);
 
         // Check strike condition: inside zone + sufficient recent peak speed + (deceleration OR direction reversal)
+        int hitZoneIdx = FindContainingZone(viewportPos);
         if (peakSpeed >= MinApproachSpeed)
         {
             bool isDeceleration = speed <= peakSpeed * DecelRatio;
@@ -258,24 +260,42 @@ public sealed class ScreenSpaceHitDetector : IDisposable
 
             if (isDeceleration || isReversal)
             {
-                int hitZoneIdx = FindContainingZone(viewportPos);
-                if (hitZoneIdx >= 0 && mallet.CanHitZone(hitZoneIdx, timestampMs, MinHitIntervalMs))
+                if (hitZoneIdx >= 0)
                 {
-                    ScreenSpaceZone zone = zones[hitZoneIdx];
-                    float hitForce = ComputeHitForce(peakSpeed);
-                    mallet.RecordHit(hitZoneIdx, timestampMs);
-                    mallet.ClearPeakWindow();
-                    GameEventBus.OnValidHit?.Invoke(new HitEvent
+                    if (mallet.CanHitZone(hitZoneIdx, timestampMs, MinHitIntervalMs))
                     {
-                        ContextVersion = contextVersion,
-                        InstrumentId = zone.PadId,
-                        HitPosition = worldPosition,
-                        HitForce = hitForce,
-                        MalletId = malletId
-                    });
-                    return;
+                        ScreenSpaceZone zone = zones[hitZoneIdx];
+                        float hitForce = ComputeHitForce(peakSpeed);
+                        mallet.RecordHit(hitZoneIdx, timestampMs);
+                        mallet.ClearPeakWindow();
+                        mallet.ResetVelocity();
+                        if (DebugHitLogs)
+                        {
+                            Debug.Log(
+                                $"[2DHit] TRIGGER mallet={malletId} pad={zone.PadId} speed={speed:F2} peak={peakSpeed:F2} force={hitForce:F2} reason={(isReversal ? "REVERSAL" : "DECEL")}");
+                        }
+                        GameEventBus.OnValidHit?.Invoke(new HitEvent
+                        {
+                            ContextVersion = contextVersion,
+                            InstrumentId = zone.PadId,
+                            HitPosition = worldPosition,
+                            HitForce = hitForce,
+                            MalletId = malletId
+                        });
+                        return;
+                    }
+                    else if (DebugHitLogs)
+                    {
+                        Debug.Log(
+                            $"[2DHit] BLOCKED(COOLDOWN) mallet={malletId} pad={zones[hitZoneIdx].PadId} speed={speed:F2} peak={peakSpeed:F2}");
+                    }
                 }
             }
+        }
+        else if (DebugHitLogs && hitZoneIdx >= 0 && speed > 0.1f)
+        {
+            Debug.Log(
+                $"[2DHit] BLOCKED(LOW_SPEED) mallet={malletId} pad={zones[hitZoneIdx].PadId} speed={speed:F2} peak={peakSpeed:F2} min={MinApproachSpeed:F2}");
         }
 
         if (speed > MinVelocityEpsilon)
@@ -560,6 +580,12 @@ public sealed class ScreenSpaceHitDetector : IDisposable
         {
             ringCount = 0;
             ringHead = 0;
+        }
+
+        public void ResetVelocity()
+        {
+            HasVelocity = false;
+            SmoothedVelocity = Vector2.zero;
         }
 
         public void BreakTrajectory()

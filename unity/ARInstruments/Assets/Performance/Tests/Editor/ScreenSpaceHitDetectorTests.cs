@@ -199,4 +199,36 @@ public sealed class ScreenSpaceHitDetectorTests
             Object.DestroyImmediate(camObj);
         }
     }
+
+    [Test]
+    public void ContinuousStrikesWhileStayingInsideSameZone_TriggersThreeTimesWithoutLeavingZone()
+    {
+        detector.VelocitySmoothing = 0.65f;
+        detector.MinHitIntervalMs = 65.0;
+        detector.RegisterZone(new ScreenSpaceZone
+        {
+            PadId = "janggu_head_a_inner",
+            IsInner = true,
+            UseFixedViewportRect = true,
+            FixedViewportRect = new Rect(0.40f, 0.40f, 0.20f, 0.20f)
+        });
+
+        // All positions remain strictly inside [0.40, 0.60] x [0.40, 0.60] (never leaving the drum zone).
+        double t = 0.0;
+        for (int strike = 0; strike < 3; strike++)
+        {
+            // Lift slowly inside zone to upper part of pad (0.50, 0.56)
+            detector.ProcessViewportSampleForTesting(0, new Vector2(0.50f, 0.56f), t);
+            t += 25.0;
+            // Fast downward swing inside zone: -0.05 in 20ms => 2.5 viewport/s
+            detector.ProcessViewportSampleForTesting(0, new Vector2(0.50f, 0.51f), t);
+            t += 20.0;
+            // Rebound / deceleration inside zone
+            detector.ProcessViewportSampleForTesting(0, new Vector2(0.50f, 0.53f), t);
+            t += 55.0; // Total cycle = 100ms (> 70ms cooldown)
+        }
+
+        Assert.That(hits, Has.Count.EqualTo(3),
+            "Three consecutive in-zone strikes spaced >70ms apart must trigger 3 HitEvents without leaving the zone.");
+    }
 }

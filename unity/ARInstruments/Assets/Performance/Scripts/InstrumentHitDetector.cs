@@ -36,9 +36,10 @@ public sealed class InstrumentHitDetector : MonoBehaviour
     [SerializeField, Range(0.05f, 0.95f)] private float decelRatio = 0.48f;
     [SerializeField, Min(0.0f)] private float impulseMinHitIntervalMs = 65.0f;
     [SerializeField, Min(0.0f)] private float zonePadding = 0.02f;
+    [SerializeField] private bool debugHitLogs = false;
 
     [Header("3D Surface Crossing (Fallback)")]
-    [SerializeField, Min(0.05f)] private float rearmDistance = 0.2f;
+    [SerializeField, Min(0.02f)] private float rearmDistance = 0.06f;
     [SerializeField, Min(0.1f)] private float minVelocityToTrigger = 1.2f;
     [SerializeField, Min(0.5f)] private float maxVelocityToMap = 12.0f;
     [SerializeField, Min(16.0f)] private float maxTrackingGapMs = 150.0f;
@@ -54,6 +55,15 @@ public sealed class InstrumentHitDetector : MonoBehaviour
 
     private void OnEnable()
     {
+        if (use2DImpulseTrigger && projectionCamera == null)
+        {
+            GameObject camObj = GameObject.Find("InstrumentProjectionCamera");
+            if (camObj != null)
+            {
+                projectionCamera = camObj.GetComponent<Camera>();
+            }
+        }
+
         if (use2DImpulseTrigger && projectionCamera != null)
         {
             screenSpaceDetector = new ScreenSpaceHitDetector
@@ -64,8 +74,13 @@ public sealed class InstrumentHitDetector : MonoBehaviour
                 DecelRatio = decelRatio,
                 MinHitIntervalMs = impulseMinHitIntervalMs,
                 ZonePadding = zonePadding,
-                MaxTrackingGapMs = maxTrackingGapMs
+                MaxTrackingGapMs = maxTrackingGapMs,
+                DebugHitLogs = debugHitLogs
             };
+            if (debugHitLogs)
+            {
+                Debug.Log($"[InstrumentHitDetector] Active Mode: 2D Impulse Trigger (camera='{projectionCamera.name}', minApproach={minApproachSpeed:F2}, cooldown={impulseMinHitIntervalMs:F0}ms).", this);
+            }
         }
         else
         {
@@ -78,6 +93,10 @@ public sealed class InstrumentHitDetector : MonoBehaviour
                 MinHitIntervalMs = minHitIntervalMs,
                 PeakVelocityWindowMs = peakVelocityWindowMs
             };
+            if (debugHitLogs)
+            {
+                Debug.Log($"[InstrumentHitDetector] Active Mode: 3D Surface Crossing Fallback (use2D={use2DImpulseTrigger}, cameraFound={projectionCamera != null}, rearm={rearmDistance:F2}m).", this);
+            }
         }
 
         RebuildPads(GameEventBus.SelectedInstrument);
