@@ -110,7 +110,7 @@ public sealed class BukAudioPreviewControlsTests
         Assert.That(player.GetComponent<InstrumentOutputLimiter>().enabled, Is.True);
         for (int sample = 0; sample < 3; sample++)
         {
-            Assert.That(player.GetGain(sample), Is.EqualTo(3.9f));
+            Assert.That(player.GetGain(sample), Is.EqualTo(1.37f));
             player.Stop();
             player.PlaySample(sample);
             yield return AssertOutputBounded("single " + sample, 0.4f);

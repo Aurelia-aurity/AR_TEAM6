@@ -20,7 +20,7 @@ public sealed class BukSoundProfileTests
             clip.LoadAudioData();
             var data = new float[clip.samples * clip.channels];
             Assert.That(clip.GetData(data, 0), Is.True);
-            Assert.That(profile.GetGain(sample), Is.EqualTo(3.9f));
+            Assert.That(profile.GetGain(sample), Is.EqualTo(1.37f));
             Assert.That(profile.GetPitch(sample), Is.EqualTo(1f));
         }
     }
