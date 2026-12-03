@@ -707,4 +707,108 @@ public sealed class GpuMalletTrackerTests
         Assert.That(roi.x, Is.GreaterThan(520f), "ROI center must predict forward along pixel velocity.");
         Assert.That(roi.z, Is.EqualTo(260f).Within(1.0f), "ROI radius must expand with speed.");
     }
+
+    [Test]
+    public void ResolveTextureStartsAtTopDefaultsToFalseSoBottomUpWebCamMapsUpwardMotionUp()
+    {
+        Assert.That(GpuMalletTracker.ResolveTextureStartsAtTop(false), Is.False,
+            "Unity WebCamTexture stores row 0 at bottom even on DX11; TextureStartsAtTop must default to false.");
+        Assert.That(GpuMalletTracker.ResolveTextureStartsAtTop(true), Is.True,
+            "Inspector override must flip vertical polarity when enabled.");
+
+        // Bottom-up rawY increases when the mallet moves UP: rawY=100 (low) -> rawY=600 (high) in 720p.
+        // With TextureStartsAtTop=false, topY = 719 - rawY: 619 (low) -> 119 (high), so world Y must increase.
+        uint area = 600u;
+        uint lowTopY = 719u - 100u;
+        uint highTopY = 719u - 600u;
+        MalletState lowState = tracker.ProcessLeftSampleForTesting(640u * area, lowTopY * area, area, 100.0);
+        MalletState highState = tracker.ProcessLeftSampleForTesting(640u * area, highTopY * area, area, 133.0);
+
+        Assert.That(highState.Position.y, Is.GreaterThan(lowState.Position.y),
+            "Moving the mallet upward in WebCamTexture must increase world Y.");
+    }
+
+    [Test]
+    public void ComputeShaderCopyPrevFrameMatchesInputOrientationWithZeroFakeMotion()
+    {
+        if (!SystemInfo.supportsComputeShaders)
+        {
+            Assert.Ignore("Compute shaders are not supported on this test runner.");
+        }
+
+        var shader = UnityEditor.AssetDatabase.LoadAssetAtPath<ComputeShader>(
+            "Assets/Tracking/Shaders/MalletTracker.compute");
+        Assert.That(shader, Is.Not.Null);
+        Assert.That(shader.HasKernel("CSTrackCluster"), Is.True);
+        Assert.That(shader.HasKernel("CSCopyPrevFrame"), Is.True);
+
+        const int width = 64;
+        const int height = 64;
+        var tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+        var prevRt = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear)
+        {
+            useMipMap = false,
+            autoGenerateMips = false,
+            enableRandomWrite = true,
+            filterMode = FilterMode.Point,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        prevRt.Create();
+        var clusterBuffer = new ComputeBuffer(GpuMalletTracker.ClusterBufferCount, sizeof(uint));
+        try
+        {
+            // Place a green target in the TOP half of a bottom-up Unity texture (texY = 44..59 -> topY = 4..19).
+            var pixels = new Color32[width * height];
+            for (int texY = 44; texY < 60; texY++)
+            {
+                for (int x = 10; x < 26; x++)
+                {
+                    pixels[texY * width + x] = new Color32(40, 235, 40, 255);
+                }
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply(false, false);
+
+            int copyKernel = shader.FindKernel("CSCopyPrevFrame");
+            shader.SetTexture(copyKernel, "InputTexture", tex);
+            shader.SetTexture(copyKernel, "PrevTextureOut", prevRt);
+            shader.Dispatch(copyKernel, width / 8, height / 8, 1);
+
+            int clusterKernel = shader.FindKernel("CSTrackCluster");
+            clusterBuffer.SetData(new uint[GpuMalletTracker.ClusterBufferCount]);
+            shader.SetTexture(clusterKernel, "InputTexture", tex);
+            shader.SetTexture(clusterKernel, "PrevTexture", prevRt);
+            shader.SetInt("HasPrevFrame", 1);
+            shader.SetVector("LeftLowerHSV", new Vector3(0.8f, 0.4f, 0.4f));
+            shader.SetVector("LeftUpperHSV", new Vector3(0.95f, 1.0f, 1.0f));
+            shader.SetVector("RightLowerHSV", new Vector3(0.25f, 0.4f, 0.4f));
+            shader.SetVector("RightUpperHSV", new Vector3(0.4f, 1.0f, 1.0f));
+            shader.SetInt("ClockwiseRotation", 0);
+            shader.SetInt("VerticallyMirrored", 0);
+            shader.SetInt("TextureStartsAtTop", GpuMalletTracker.ResolveTextureStartsAtTop(false) ? 1 : 0);
+            shader.SetInt("ConvertLinearToSrgb", QualitySettings.activeColorSpace == ColorSpace.Linear ? 1 : 0);
+            shader.SetVector("LeftRoi", Vector4.zero);
+            shader.SetVector("RightRoi", Vector4.zero);
+            shader.SetVector("LeftExclusion", Vector4.zero);
+            shader.SetBuffer(clusterKernel, "ClusterBuffer", clusterBuffer);
+            shader.Dispatch(clusterKernel, width / 8, height / 8, 1);
+
+            var data = new uint[GpuMalletTracker.ClusterBufferCount];
+            clusterBuffer.GetData(data);
+
+            Assert.That(data[5], Is.EqualTo(256u), "Right full raw pixel count must match 16x16 block.");
+            Assert.That(data[13], Is.EqualTo(0u),
+                "Identical frame copied via CSCopyPrevFrame must produce 0 moving pixels (no DX11 Blit Y-flip).");
+            float centroidY = data[4] / (float)data[5];
+            Assert.That(centroidY, Is.EqualTo(11.5f).Within(0.1f),
+                "Top-half target in bottom-up texture must map to top-down Y = 11.5.");
+        }
+        finally
+        {
+            clusterBuffer.Release();
+            prevRt.Release();
+            UnityEngine.Object.DestroyImmediate(prevRt);
+            UnityEngine.Object.DestroyImmediate(tex);
+        }
+    }
 }

@@ -1,10 +1,13 @@
 #pragma kernel CSMain
 #pragma kernel CSTrackCluster
+#pragma kernel CSCopyPrevFrame
 
 // 手机摄像头的输入画面
 Texture2D<float4> InputTexture;
 // 上一帧画面（用于 CSTrackCluster 帧间运动加权）
 Texture2D<float4> PrevTexture;
+// UAV 输出纹理（CSCopyPrevFrame 直接按 id.xy 原样拷贝，避免 Graphics.Blit 在 DX11 产生垂直翻转）
+RWTexture2D<float4> PrevTextureOut;
 
 // 左右手 HSV 阈值 (注意：在 HLSL 中，H, S, V 的范围都是 0.0 ~ 1.0)
 float3 LeftLowerHSV;
@@ -335,5 +338,18 @@ void CSTrackCluster(uint3 id : SV_DispatchThreadID)
             uint roiCellIdx = ry * ROI_GRID_DIM + rx;
             AccumulateCell(OFFSET_RIGHT_ROI_GRID + roiCellIdx * 4u, oriented, w);
         }
+    }
+}
+
+// 直接按像素索引拷贝当前帧到上一帧缓存，保证 InputTexture[id.xy] 与 PrevTexture[id.xy] 在任意图形 API 下方向完全一致
+[numthreads(8, 8, 1)]
+void CSCopyPrevFrame(uint3 id : SV_DispatchThreadID)
+{
+    uint width;
+    uint height;
+    InputTexture.GetDimensions(width, height);
+    if (id.x < width && id.y < height)
+    {
+        PrevTextureOut[id.xy] = InputTexture[id.xy];
     }
 }
