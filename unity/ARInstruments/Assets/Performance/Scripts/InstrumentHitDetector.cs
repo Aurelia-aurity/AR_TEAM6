@@ -43,7 +43,8 @@ public sealed class InstrumentHitDetector : MonoBehaviour
     {
         core = new HitDetectionCore
         {
-            TrackingRecoveryWindowMs = 200.0,
+            TrackingRecoveryWindowMs = double.PositiveInfinity,
+            MaxRecoveryDistance = float.PositiveInfinity,
             RearmDistance = rearmDistance,
             MinVelocityToTrigger = minVelocityToTrigger,
             MaxVelocityToMap = maxVelocityToMap,

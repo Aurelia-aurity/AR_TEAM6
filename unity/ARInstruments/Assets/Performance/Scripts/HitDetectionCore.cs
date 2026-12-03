@@ -43,10 +43,11 @@ public sealed class HitDetectionCore : IDisposable
     /// <summary>Lookback window in milliseconds to retain peak inward swing velocity across jittery crossing frames (0 disables).</summary>
     public double PeakVelocityWindowMs { get; set; } = 0.0;
 
-    /// <summary>Opt-in recovery window measured from the last valid sample, not the last lost notification.</summary>
+    /// <summary>Opt-in recovery window from the last valid sample; positive infinity disables the time limit.</summary>
     public double TrackingRecoveryWindowMs { get; set; } = 0.0;
     public float MaxRecoveryDistance { get; set; } = 0.5f;
     public float MaxRecoverySpeed { get; set; } = 10.0f;
+    public bool UseSwingSpeedMagnitude { get; set; }
 
     private readonly List<InstrumentPad> activePads = new List<InstrumentPad>();
     private readonly MalletHitState leftMallet = new MalletHitState();
@@ -287,7 +288,7 @@ public sealed class HitDetectionCore : IDisposable
             return;
         }
 
-        if (!IsFinite(TrackingRecoveryWindowMs) || TrackingRecoveryWindowMs <= 0.0)
+        if (double.IsNaN(TrackingRecoveryWindowMs) || TrackingRecoveryWindowMs <= 0.0)
             mallet.Unlock();
         InterruptTracking(mallet);
         mallet.AcceptTimestamp(timestampMs);
@@ -297,16 +298,16 @@ public sealed class HitDetectionCore : IDisposable
     {
         mallet.TrackingInterrupted = true;
         mallet.ClearVelocityHistory();
-        if (!IsFinite(TrackingRecoveryWindowMs) || TrackingRecoveryWindowMs <= 0.0)
+        if (double.IsNaN(TrackingRecoveryWindowMs) || TrackingRecoveryWindowMs <= 0.0)
             mallet.PreviousSample = null;
         // Recovery must not bypass a previous hit's lift requirement.
     }
 
     private bool CanRecover(MalletState previous, MalletState current, double elapsedMs)
     {
-        if (!IsFinite(TrackingRecoveryWindowMs) || elapsedMs <= 0.0
+        if (double.IsNaN(TrackingRecoveryWindowMs) || elapsedMs <= 0.0
             || elapsedMs > TrackingRecoveryWindowMs
-            || !IsFinite(MaxRecoveryDistance) || MaxRecoveryDistance <= 0f
+            || float.IsNaN(MaxRecoveryDistance) || MaxRecoveryDistance <= 0f
             || !IsFinite(MaxRecoverySpeed) || MaxRecoverySpeed <= 0f)
             return false;
 
@@ -366,10 +367,10 @@ public sealed class HitDetectionCore : IDisposable
     {
         Transform surface = pad.HitSurface;
         contact = default;
-        inwardSpeed = CalculateInwardSpeed(velocity, surface);
+        inwardSpeed = UseSwingSpeedMagnitude ? velocity.magnitude : CalculateInwardSpeed(velocity, surface);
         if (PeakVelocityWindowMs > 0.0 && IsFinite(inwardSpeed) && inwardSpeed > 0.0f)
         {
-            float peakInward = mallet.GetPeakInwardSpeed(surface, timestampMs, PeakVelocityWindowMs);
+            float peakInward = mallet.GetPeakInwardSpeed(surface, timestampMs, PeakVelocityWindowMs, UseSwingSpeedMagnitude);
             if (IsFinite(peakInward) && peakInward > inwardSpeed)
             {
                 inwardSpeed = peakInward;
@@ -603,7 +604,7 @@ public sealed class HitDetectionCore : IDisposable
             }
         }
 
-        public float GetPeakInwardSpeed(Transform surface, double nowMs, double windowMs)
+        public float GetPeakInwardSpeed(Transform surface, double nowMs, double windowMs, bool useMagnitude)
         {
             float best = float.NegativeInfinity;
             double minTime = nowMs - windowMs;
@@ -615,7 +616,7 @@ public sealed class HitDetectionCore : IDisposable
                     continue;
                 }
 
-                float speed = CalculateInwardSpeed(velocityRing[i], surface);
+                float speed = useMagnitude ? velocityRing[i].magnitude : CalculateInwardSpeed(velocityRing[i], surface);
                 if (IsFinite(speed) && speed > best)
                 {
                     best = speed;

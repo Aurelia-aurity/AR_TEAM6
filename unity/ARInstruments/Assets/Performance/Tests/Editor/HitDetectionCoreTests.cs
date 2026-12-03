@@ -243,6 +243,41 @@ public sealed class HitDetectionCoreTests
     }
 
     [Test]
+    public void UnlimitedRecovery_AllowsCrossingBeyondOldTimeAndDistanceLimits()
+    {
+        core.TrackingRecoveryWindowMs = double.PositiveInfinity;
+        core.MaxRecoveryDistance = float.PositiveInfinity;
+        Sample(.6f, 0);
+        Sample(0, 100, confidence: 0);
+        Sample(-.1f, 300);
+        Assert.That(hits, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void SwingMagnitude_AllowsObliqueCrossingButNotOutwardCrossing()
+    {
+        core.UseSwingSpeedMagnitude = true;
+        Sample(.01f, 0, x: -.05f);
+        Sample(-.01f, 50, x: .05f);
+        Assert.That(hits, Has.Count.EqualTo(1));
+        core.ResetTrackingState();
+        Sample(-.01f, 100, x: -.05f);
+        Sample(.01f, 150, x: .05f);
+        Assert.That(hits, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void FiveMillimeterLift_RearmsForRepeatedShortStrokes()
+    {
+        core.RearmDistance = .005f;
+        Sample(.04f, 0);
+        Sample(-.01f, 10);
+        Sample(.006f, 20);
+        Sample(-.01f, 30);
+        Assert.That(hits, Has.Count.EqualTo(2));
+    }
+
+    [Test]
     public void MalletStoppingInFrontOfSurface_DoesNotTriggerHit()
     {
         Sample(0.40f, 0);
