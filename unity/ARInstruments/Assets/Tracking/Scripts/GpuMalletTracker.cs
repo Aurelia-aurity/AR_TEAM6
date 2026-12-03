@@ -21,7 +21,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
     public string cameraId = "primary";
     [Tooltip("Exact device name from Log Available Camera Devices. Empty keeps automatic selection. Applied on startup.")]
     public string cameraDeviceName = "";
-    [Tooltip("Flip vertical tracking polarity if a specific camera driver delivers inverted rows in compute shaders.")]
+    [Tooltip("Optional vertical flip override for non-standard camera drivers. Leave false (default) for Windows DX11 + DroidCam.")]
     public bool invertVerticalTracking = false;
 
     [Header("Left Mallet (HSV: 0.0 ~ 1.0)")]
@@ -60,8 +60,8 @@ public sealed class GpuMalletTracker : MonoBehaviour
     [Header("World calibration")]
     public Vector2 pixelMin = new Vector2(200.0f, 200.0f);
     public Vector2 pixelMax = new Vector2(1080.0f, 520.0f);
-    public double areaMin = 100.0;
-    public double areaMax = 3000.0;
+    public double areaMin = 50.0;
+    public double areaMax = 12000.0;
     public Vector3 worldMin = new Vector3(-5.0f, -3.0f, 0.0f);
     public Vector3 worldMax = new Vector3(5.0f, 3.0f, 2.0f);
 
@@ -89,6 +89,8 @@ public sealed class GpuMalletTracker : MonoBehaviour
     private RenderTexture prevFrameRt;
     private bool hasPrevFrame;
     private bool useClusterKernel;
+    private bool hasCopyPrevKernel;
+    private int copyPrevKernelIndex = -1;
     private int activeBufferCount = LegacyResultCount;
     private readonly ComputeBuffer[] resultBuffers = new ComputeBuffer[ReadbackSlotCount];
     private readonly bool[] readbackPending = new bool[ReadbackSlotCount];
@@ -342,6 +344,8 @@ public sealed class GpuMalletTracker : MonoBehaviour
         kernelIndex = useClusterKernel
             ? trackerShader.FindKernel("CSTrackCluster")
             : trackerShader.FindKernel("CSMain");
+        hasCopyPrevKernel = trackerShader.HasKernel("CSCopyPrevFrame");
+        copyPrevKernelIndex = hasCopyPrevKernel ? trackerShader.FindKernel("CSCopyPrevFrame") : -1;
         activeBufferCount = useClusterKernel ? ClusterBufferCount : LegacyResultCount;
 
         for (int i = 0; i < ReadbackSlotCount; i++)
@@ -577,8 +581,9 @@ public sealed class GpuMalletTracker : MonoBehaviour
                 clockwiseRotation,
                 verticallyMirrored,
                 preOrientedPixels: true);
+            bool textureStartsAtTopLog = ResolveTextureStartsAtTop(invertVerticalTracking);
             Debug.Log(
-                $"GpuMalletTracker frame geometry: raw={webCam.width}x{webCam.height}, oriented={orientedWidth}x{orientedHeight}, rot={clockwiseRotation}, vMirror={verticallyMirrored}, uvStartsAtTop={SystemInfo.graphicsUVStartsAtTop}, invertVertical={invertVerticalTracking}.",
+                $"GpuMalletTracker frame geometry: raw={webCam.width}x{webCam.height}, oriented={orientedWidth}x{orientedHeight}, rot={clockwiseRotation}, vMirror={verticallyMirrored}, uvStartsAtTop={SystemInfo.graphicsUVStartsAtTop}, textureStartsAtTop={textureStartsAtTopLog}, invertVertical={invertVerticalTracking}.",
                 this);
         }
 
@@ -617,7 +622,7 @@ public sealed class GpuMalletTracker : MonoBehaviour
         trackerShader.SetVector("RightUpperHSV", rightUpperHSV);
         trackerShader.SetInt("ClockwiseRotation", clockwiseRotation);
         trackerShader.SetInt("VerticallyMirrored", verticallyMirrored ? 1 : 0);
-        bool textureStartsAtTop = SystemInfo.graphicsUVStartsAtTop != invertVerticalTracking;
+        bool textureStartsAtTop = ResolveTextureStartsAtTop(invertVerticalTracking);
         trackerShader.SetInt("TextureStartsAtTop", textureStartsAtTop ? 1 : 0);
         trackerShader.SetInt("ConvertLinearToSrgb", QualitySettings.activeColorSpace == ColorSpace.Linear ? 1 : 0);
         Vector4 leftRoiVec = BuildRoiVector(0, nowMs, orientedWidth, orientedHeight);
@@ -644,7 +649,16 @@ public sealed class GpuMalletTracker : MonoBehaviour
 
         if (useClusterKernel && prevFrameRt != null)
         {
-            Graphics.Blit(webCam, prevFrameRt);
+            if (hasCopyPrevKernel && prevFrameRt.enableRandomWrite)
+            {
+                trackerShader.SetTexture(copyPrevKernelIndex, "InputTexture", webCam);
+                trackerShader.SetTexture(copyPrevKernelIndex, "PrevTextureOut", prevFrameRt);
+                trackerShader.Dispatch(copyPrevKernelIndex, threadGroupsX, threadGroupsY, 1);
+            }
+            else
+            {
+                Graphics.Blit(webCam, prevFrameRt);
+            }
             hasPrevFrame = true;
         }
 
@@ -1163,6 +1177,16 @@ public sealed class GpuMalletTracker : MonoBehaviour
         return new Vector4(leftPos.x, leftPos.y, leftRightExclusionRadiusPixels, 1.0f);
     }
 
+    /// <summary>
+    /// Unity WebCamTexture exposes row 0 at the bottom of the texture (matching RawImage UV v=0 at bottom)
+    /// when videoVerticallyMirrored is false, including on Windows DX11.
+    /// CoordinateMapper expects top-down coordinates (y=0 at top), so TextureStartsAtTop defaults to false.
+    /// </summary>
+    internal static bool ResolveTextureStartsAtTop(bool invertVerticalOverride)
+    {
+        return invertVerticalOverride;
+    }
+
     private void EnsurePrevFrameTexture(int width, int height)
     {
         if (width <= 0 || height <= 0)
@@ -1180,9 +1204,11 @@ public sealed class GpuMalletTracker : MonoBehaviour
 
         if (prevFrameRt == null)
         {
-            prevFrameRt = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32)
+            prevFrameRt = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear)
             {
-                enableRandomWrite = false,
+                useMipMap = false,
+                autoGenerateMips = false,
+                enableRandomWrite = true,
                 filterMode = FilterMode.Point,
                 wrapMode = TextureWrapMode.Clamp
             };

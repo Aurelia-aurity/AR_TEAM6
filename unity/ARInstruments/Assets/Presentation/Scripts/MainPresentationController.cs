@@ -122,7 +122,70 @@ public sealed class MainPresentationController : MonoBehaviour
 
     private static bool IsAutomatedTestEnvironment()
     {
-        return Application.isBatchMode || GameObject.Find("Code-based tests runner") != null;
+        if (Application.isBatchMode || GameObject.Find("Code-based tests runner") != null)
+        {
+            return true;
+        }
+
+#if UNITY_EDITOR
+        // Unity Test Framework stores active EditMode/PlayMode test runs in ScriptableSingleton<TestJobDataHolder>,
+        // which persists across EnterPlayMode() domain reloads in the Unity Editor GUI.
+        System.Reflection.Assembly[] assemblies = System.AppDomain.CurrentDomain.GetAssemblies();
+        for (int i = 0; i < assemblies.Length; i++)
+        {
+            System.Type holderType = assemblies[i].GetType(
+                "UnityEditor.TestTools.TestRunner.TestRun.TestJobDataHolder",
+                throwOnError: false);
+            if (holderType == null)
+            {
+                continue;
+            }
+
+            System.Reflection.PropertyInfo instanceProp = holderType.GetProperty(
+                "instance",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.FlattenHierarchy);
+            object holder = instanceProp?.GetValue(null);
+            if (holder == null)
+            {
+                break;
+            }
+
+            System.Reflection.FieldInfo runsField = holderType.GetField(
+                "TestRuns",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            if (runsField?.GetValue(holder) is System.Collections.IEnumerable runs)
+            {
+                foreach (object run in runs)
+                {
+                    if (run == null)
+                    {
+                        continue;
+                    }
+
+                    System.Type runType = run.GetType();
+                    System.Reflection.FieldInfo isRunningField = runType.GetField(
+                        "isRunning",
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                    if (isRunningField?.GetValue(run) is bool fieldRunning && fieldRunning)
+                    {
+                        return true;
+                    }
+
+                    System.Reflection.PropertyInfo isRunningProp = runType.GetProperty(
+                        "isRunning",
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                    if (isRunningProp?.GetValue(run) is bool propRunning && propRunning)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            break;
+        }
+#endif
+
+        return false;
     }
 
     private void OnRunRequested(int requestId, bool requestedRunning)

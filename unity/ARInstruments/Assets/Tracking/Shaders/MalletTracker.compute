@@ -1,10 +1,13 @@
 #pragma kernel CSMain
 #pragma kernel CSTrackCluster
+#pragma kernel CSCopyPrevFrame
 
 // 手机摄像头的输入画面
 Texture2D<float4> InputTexture;
 // 上一帧画面（用于 CSTrackCluster 帧间运动加权）
 Texture2D<float4> PrevTexture;
+// UAV 输出纹理（CSCopyPrevFrame 直接按 id.xy 原样拷贝，避免 Graphics.Blit 在 DX11 产生垂直翻转）
+RWTexture2D<float4> PrevTextureOut;
 
 // 左右手 HSV 阈值 (注意：在 HLSL 中，H, S, V 的范围都是 0.0 ~ 1.0)
 float3 LeftLowerHSV;
@@ -95,12 +98,12 @@ uint ComputeColorQualityWeight(float3 hsv, float3 lower)
 
 uint NormalizeRotation(int rot)
 {
-    int r = rot % 360;
-    if (r < 0)
+    if (rot < 0)
     {
-        r += 360;
+        uint neg = (uint)(-rot) % 360u;
+        return (neg == 0u) ? 0u : (360u - neg);
     }
-    return (uint)r;
+    return (uint)rot % 360u;
 }
 
 uint2 NormalizePixelCoordinates(uint2 rawCoord, uint width, uint height)
@@ -246,7 +249,7 @@ void CSTrackCluster(uint3 id : SV_DispatchThreadID)
         return;
     }
 
-    // 帧间运动加权：运动像素权重提升 2x~4x，静止仍保留基础权重 1x
+    // 帧间运动加权：静止匹配像素保留基础权重 1.0，运动匹配像素连续叠加高权重 (1.0 ~ 5.0)
     uint motionBoost = 1u;
     bool isMoving = false;
     if (HasPrevFrame != 0)
@@ -258,16 +261,9 @@ void CSTrackCluster(uint3 id : SV_DispatchThreadID)
         }
 
         float motion = length(rgb - prevRgb);
-        if (motion >= 0.18)
-        {
-            motionBoost = 4u;
-            isMoving = true;
-        }
-        else if (motion >= 0.08)
-        {
-            motionBoost = 2u;
-            isMoving = true;
-        }
+        float weight = 1.0 + saturate((motion - 0.04) * 8.0) * 4.0;
+        motionBoost = max(1u, (uint)round(weight));
+        isMoving = (motion >= 0.04);
     }
 
     uint2 oriented = NormalizePixelCoordinates(id.xy, width, height);
@@ -342,5 +338,18 @@ void CSTrackCluster(uint3 id : SV_DispatchThreadID)
             uint roiCellIdx = ry * ROI_GRID_DIM + rx;
             AccumulateCell(OFFSET_RIGHT_ROI_GRID + roiCellIdx * 4u, oriented, w);
         }
+    }
+}
+
+// 直接按像素索引拷贝当前帧到上一帧缓存，保证 InputTexture[id.xy] 与 PrevTexture[id.xy] 在任意图形 API 下方向完全一致
+[numthreads(8, 8, 1)]
+void CSCopyPrevFrame(uint3 id : SV_DispatchThreadID)
+{
+    uint width;
+    uint height;
+    InputTexture.GetDimensions(width, height);
+    if (id.x < width && id.y < height)
+    {
+        PrevTextureOut[id.xy] = InputTexture[id.xy];
     }
 }

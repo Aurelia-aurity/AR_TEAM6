@@ -4,12 +4,15 @@ using UnityEngine;
 // Frozen camera calibration and model placement for one live drum run.
 public sealed class PlayContextSnapshot
 {
+    public const float MinPlaneAlignmentDot = 0.25f;
+
     public readonly long Version;
     public readonly Guid Session;
     public readonly InstrumentType Instrument;
     public readonly Transform Model;
     public readonly Matrix4x4 CameraToWorld;
     public readonly Plane StrikePlane;
+    public readonly Vector3 PlaneCenter;
     private readonly Vector4 intrinsics;
     private readonly float[] distortion;
 
@@ -21,12 +24,17 @@ public sealed class PlayContextSnapshot
         Instrument = instrument;
         Model = model;
         CameraToWorld = model.parent.localToWorldMatrix;
-        StrikePlane = new Plane(model.up, headCenter);
+        PlaneCenter = headCenter;
+        // Drum heads are vertical discs along model.right (head-to-head) and model.up (height).
+        // Projecting onto the vertical axial plane (normal = model.forward) eliminates top/bottom parallax.
+        Vector3 planeNormal = model.forward.sqrMagnitude > 1e-12f ? model.forward.normalized : Vector3.forward;
+        StrikePlane = new Plane(planeNormal, headCenter);
         this.intrinsics = intrinsics;
         this.distortion = (float[])distortion.Clone();
     }
 
-    // A single camera observes a ray. For this demo the tips move at drum-centre height.
+    // A single camera observes a ray. Projecting onto the vertical axial plane passing through both
+    // drum head centers keeps top, center, and bottom strike heights accurate from oblique camera angles.
     // The detector and the tracker both use oriented pixels with the origin at the top left.
     public bool TryProjectTip(Vector2 pixel, out Vector3 position)
     {
@@ -56,9 +64,25 @@ public sealed class PlayContextSnapshot
                 return false;
         }
 
-        var ray = new Ray(CameraToWorld.MultiplyPoint3x4(Vector3.zero),
-            CameraToWorld.MultiplyVector(new Vector3(u, -v, 1)));
-        if (!StrikePlane.Raycast(ray, out float distance) || !float.IsFinite(distance))
+        Vector3 rayOrigin = CameraToWorld.MultiplyPoint3x4(Vector3.zero);
+        Vector3 rayDir = CameraToWorld.MultiplyVector(new Vector3(u, -v, 1));
+        if (!float.IsFinite(rayDir.x) || !float.IsFinite(rayDir.y) || !float.IsFinite(rayDir.z)
+            || rayDir.sqrMagnitude <= 1e-12f)
+            return false;
+
+        Vector3 unitRayDir = rayDir.normalized;
+        var ray = new Ray(rayOrigin, unitRayDir);
+
+        Plane activePlane = StrikePlane;
+        if (Mathf.Abs(Vector3.Dot(unitRayDir, StrikePlane.normal)) < MinPlaneAlignmentDot)
+        {
+            // Grazing-angle guard: fall back to a camera-facing plane through PlaneCenter to prevent divergence.
+            Vector3 toCamera = rayOrigin - PlaneCenter;
+            Vector3 fallbackNormal = toCamera.sqrMagnitude > 1e-12f ? toCamera.normalized : -unitRayDir;
+            activePlane = new Plane(fallbackNormal, PlaneCenter);
+        }
+
+        if (!activePlane.Raycast(ray, out float distance) || !float.IsFinite(distance))
             return false;
 
         Vector3 hit = ray.GetPoint(distance);
