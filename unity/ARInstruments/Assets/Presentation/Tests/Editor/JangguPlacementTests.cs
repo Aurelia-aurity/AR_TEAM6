@@ -307,7 +307,7 @@ public sealed class JangguPlacementTests
                 Mesh mesh = head.sharedMesh;
                 head.sharedMesh = null;
                 controls.ToggleRun();
-                Assert.That(controls.Message, Does.Contain("안쪽 타격면"));
+                Assert.That(controls.Message, Does.Contain("가죽 타격면"));
                 AssertFailedRunReleasedContext(controls, proposedContexts.Last().Version);
                 Assert.That(axes.PlacementConfirmed, Is.True);
                 Assert.That(model.transform.Find("Head_A_Inner Strike Surface"), Is.Null);

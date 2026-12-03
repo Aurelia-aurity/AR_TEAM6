@@ -31,9 +31,9 @@
 
 `JangguPlacementLive.unity`의 실제 연주는 `DrumStrikeSurfaces.TryCreateWithOuterRegions`로 양쪽 가죽의 Inner 원판과 Outer 고리, 총 네 영역을 등록한다. 원판 반경은 Inner 메시 크기, 고리의 안쪽·바깥 반경은 각각 Inner·Outer 메시 크기를 따른다. 중앙과 고리는 겹치지 않으며 전체 가죽 원 바깥은 판정하지 않는다. 북 기준 중앙 반경은 10.5cm, 가죽 전체 반경은 21cm다. 타격 방향은 두 가죽 중심의 상대 위치로 구하므로 장구와 북의 반대 A·B 배치에도 대응한다.
 
-`Main.unity`의 `InstrumentHitDetector`도 같은 생성 함수를 사용한다. 악기 변경과 비활성화 때 기존 면을 해제하고, Main의 북 진동 방향도 실제 가죽 바깥 방향을 기준으로 설정한다. 저장된 씬과 `MainSceneBuilder`의 생성 결과에 모두 적용한다. 기존 타격 프리뷰의 판정 구성은 유지한다.
+`Main.unity`의 `InstrumentHitDetector`는 기본 2D 화면 기반 충격 판정(`ScreenSpaceHitDetector`)을 유지하며, 3D 면 통과 fallback에서 같은 생성 함수를 사용한다. 악기 변경과 비활성화 때 해당 경로의 기존 영역을 해제한다. Main의 북 진동 방향은 실제 가죽 바깥 방향을 기준으로 설정하며, 저장된 씬과 `MainSceneBuilder`의 생성 결과에 모두 적용한다. 기존 타격 프리뷰의 판정 구성은 유지한다.
 
-Live에서 채 끝을 중심 높이 평면으로 투영하는 좌표 추정과 Main의 픽셀·면적 기반 좌표 변환은 별도 작업이다. 실제 채 위치와 판정의 불일치는 이 영역 수정만으로 해결되지 않는다.
+Live의 단안 평면 투영과 Main의 픽셀·면적 기반 좌표 변환은 별도 구현이다. 이 영역 수정이 실제 채 끝의 완전한 3D 위치 복원을 보장하지는 않는다. 테두리 `Head_A_Rim`·`Head_B_Rim`은 판정에 포함하지 않는다.
 
 - `DrumHeadDefinition`은 메시 이름과 이벤트 영역 ID를 지정한다. `DrumStrikeSurfaces.TryCreate`는 배치된 모델에서 양쪽 타격면을 만들며, 카메라나 프리뷰 UI를 요구하지 않는다. 생성 실패 시 면을 남기지 않는다.
 - `InstrumentHitRuntime`은 등록할 `InstrumentPad` 목록을 받아 `Subscribe()` 시 `OnMalletsTracked`를 기존 판정기에 연결한다. 장구와 북을 함께 배치하면 두 모델의 `Pads`를 합쳐 한 런타임에 전달한다. `ResetTracking()`은 등록된 면을 유지하면서 이전 채 위치와 타격 잠금을 초기화한다.

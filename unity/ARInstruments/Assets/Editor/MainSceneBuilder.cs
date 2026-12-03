@@ -39,7 +39,7 @@ public static class MainSceneBuilder
         (GameObject janggu, GameObject buk) = CreateInstruments(scene);
         CreateCameraDisplay(scene, projectionCamera, janggu, buk);
         CreateTrackingSystem(scene);
-        CreatePerformanceSystem(scene, janggu.transform, buk.transform);
+        CreatePerformanceSystem(scene, projectionCamera, janggu.transform, buk.transform);
 
         if (!EditorSceneManager.SaveScene(scene, ScenePath))
         {
@@ -245,8 +245,8 @@ public static class MainSceneBuilder
         tracker.cameraDeviceName = "";
         tracker.pixelMin = new Vector2(80f, 60f);
         tracker.pixelMax = new Vector2(1200f, 660f);
-        tracker.areaMin = 100.0;
-        tracker.areaMax = 3000.0;
+        tracker.areaMin = 50.0;
+        tracker.areaMax = 12000.0;
         tracker.worldMin = new Vector3(-0.85f, -0.48f, 1.05f);
         tracker.worldMax = new Vector3(0.85f, 0.48f, 1.75f);
         tracker.enabled = false;
@@ -257,7 +257,7 @@ public static class MainSceneBuilder
         controllerSo.ApplyModifiedPropertiesWithoutUndo();
     }
 
-    private static void CreatePerformanceSystem(Scene scene, Transform jangguTransform, Transform bukTransform)
+    private static void CreatePerformanceSystem(Scene scene, Camera projectionCamera, Transform jangguTransform, Transform bukTransform)
     {
         var perfObj = new GameObject("PerformanceSystem");
         SceneManager.MoveGameObjectToScene(perfObj, scene);
@@ -266,6 +266,8 @@ public static class MainSceneBuilder
         var detectorSo = new SerializedObject(hitDetector);
         detectorSo.FindProperty("jangguRoot").objectReferenceValue = jangguTransform;
         detectorSo.FindProperty("bukRoot").objectReferenceValue = bukTransform;
+        detectorSo.FindProperty("projectionCamera").objectReferenceValue = projectionCamera;
+        detectorSo.FindProperty("use2DImpulseTrigger").boolValue = true;
         detectorSo.ApplyModifiedPropertiesWithoutUndo();
 
         AudioSource primarySource = CreateAudioSource(perfObj.transform, "PrimaryAudioSource");

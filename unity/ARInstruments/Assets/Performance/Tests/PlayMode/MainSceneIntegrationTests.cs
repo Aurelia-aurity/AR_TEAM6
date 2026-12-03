@@ -46,6 +46,7 @@ public sealed class MainSceneIntegrationTests
         Assert.That(hitDetector, Is.Not.Null);
         Assert.That(audioController, Is.Not.Null);
         Assert.That(hitDetector.ActivePadCount, Is.EqualTo(4));
+        Assert.That(hitDetector.IsUsing2DImpulseTrigger, Is.True);
 
         frameTexture = new Texture2D(64, 36, TextureFormat.RGBA32, false);
         Guid sessionId = Guid.NewGuid();
@@ -118,6 +119,7 @@ public sealed class MainSceneIntegrationTests
         Assert.That(buk.activeInHierarchy, Is.True, "Buk must become active when selected.");
         Assert.That(janggu.activeInHierarchy, Is.False, "Janggu must become inactive when Buk is selected.");
         Assert.That(hitDetector.ActivePadCount, Is.EqualTo(4));
+        Assert.That(hitDetector.IsUsing2DImpulseTrigger, Is.True);
 
         Transform bukHeadAInner = FindChildByName(buk.transform, "Head_A_Inner");
         Assert.That(bukHeadAInner, Is.Not.Null);
@@ -204,7 +206,9 @@ public sealed class MainSceneIntegrationTests
 
         GameObject janggu = GameObject.Find("Janggu");
         Transform headA = FindChildByName(janggu.transform, "Head_A_Inner");
-        GetHeadSurface(headA, out Vector3 oldSurfacePoint, out Vector3 oldOutward);
+        Bounds bounds = headA.GetComponent<MeshFilter>().sharedMesh.bounds;
+        Vector3 oldSurfacePoint = headA.TransformPoint(new Vector3(bounds.max.x, bounds.center.y, bounds.center.z));
+        Vector3 oldOutward = headA.TransformDirection(Vector3.right).normalized;
 
         janggu.transform.position += new Vector3(0.45f, 0f, 0f);
         yield return null;
@@ -218,9 +222,7 @@ public sealed class MainSceneIntegrationTests
             PublishWorldStrike(oldSurfacePoint, oldOutward, malletId: 0, baseTimestampMs: nowMs + 10.0);
             Assert.That(hits, Is.Empty, "Old world position must not register hits after moving instrument.");
 
-            // These are independent attempts. Recovery intentionally joins samples even after long gaps.
-            UnityEngine.Object.FindFirstObjectByType<InstrumentHitDetector>().RebuildPads(InstrumentType.Janggu);
-            // Striking the new position must register one hit.
+            // Striking new position must register 1 hit (exceed 150ms tracking gap for a fresh stroke).
             PublishStrikeAcrossHeadAInner(headA, malletId: 0, baseTimestampMs: nowMs + 250.0);
             Assert.That(hits, Has.Count.EqualTo(1));
             Assert.That(hits[0].InstrumentId, Is.EqualTo("janggu_head_a_inner"));
@@ -232,12 +234,18 @@ public sealed class MainSceneIntegrationTests
     }
 
     [UnityTest]
-    public IEnumerator MainScene_LeatherRegionsRespectGeometryAndVibrateInwardForBothInstruments()
+    public IEnumerator MainScene_3DFallbackLeatherRegionsRespectGeometryAndVibrateInwardForBothInstruments()
     {
         yield return EditorSceneManager.LoadSceneAsyncInPlayMode(
             MainScenePath, new LoadSceneParameters(LoadSceneMode.Single));
         yield return null;
         var detector = UnityEngine.Object.FindFirstObjectByType<InstrumentHitDetector>();
+        detector.enabled = false;
+        var configuration = new UnityEditor.SerializedObject(detector);
+        configuration.FindProperty("use2DImpulseTrigger").boolValue = false;
+        configuration.ApplyModifiedPropertiesWithoutUndo();
+        detector.enabled = true;
+        Assert.That(detector.IsUsing2DImpulseTrigger, Is.False);
         Transform instruments = GameObject.Find("Instruments").transform;
         var hits = new List<HitEvent>();
         GameEventBus.OnValidHit += hits.Add;
@@ -273,7 +281,7 @@ public sealed class MainSceneIntegrationTests
                         Transform target = region == "outer" ? outer : inner;
                         Vector3 beforePosition = target.position;
                         int before = hits.Count;
-                        PublishWorldStrike(point + offset, withdrawal ? -outward : outward, 0, 100);
+                        PublishSurfaceCrossing(point + offset, withdrawal ? -outward : outward, 0, 100);
                         Assert.That(hits.Count - before, Is.EqualTo(region == null ? 0 : 1), $"{prefix}/{offset}/{withdrawal}");
                         if (region != null)
                         {
@@ -304,6 +312,9 @@ public sealed class MainSceneIntegrationTests
         GameEventBus.OnMalletsTracked?.Invoke(
             new MalletState { MalletId = 0, Position = surfaceB - outwardB * 0.08f, Confidence = 1f, TimestampMs = baseTimestampMs + 20.0, ContextVersion = version },
             new MalletState { MalletId = 1, Position = surfaceA - outwardA * 0.08f, Confidence = 1f, TimestampMs = baseTimestampMs + 20.0, ContextVersion = version });
+        GameEventBus.OnMalletsTracked?.Invoke(
+            new MalletState { MalletId = 0, Position = surfaceB + outwardB * 0.02f, Confidence = 1f, TimestampMs = baseTimestampMs + 40.0, ContextVersion = version },
+            new MalletState { MalletId = 1, Position = surfaceA + outwardA * 0.02f, Confidence = 1f, TimestampMs = baseTimestampMs + 40.0, ContextVersion = version });
     }
 
     private static void PublishWorldStrike(Vector3 surfacePoint, Vector3 outward, int malletId, double baseTimestampMs)
@@ -324,24 +335,39 @@ public sealed class MainSceneIntegrationTests
             TimestampMs = baseTimestampMs + 20.0,
             ContextVersion = GameEventBus.ContextVersion
         };
+        var third = new MalletState
+        {
+            MalletId = malletId,
+            Position = surfacePoint + outward * 0.02f,
+            Confidence = 1f,
+            TimestampMs = baseTimestampMs + 40.0,
+            ContextVersion = GameEventBus.ContextVersion
+        };
         var missingFirst = new MalletState { MalletId = 1 - malletId, TimestampMs = baseTimestampMs, ContextVersion = GameEventBus.ContextVersion };
         var missingSecond = new MalletState { MalletId = 1 - malletId, TimestampMs = baseTimestampMs + 20.0, ContextVersion = GameEventBus.ContextVersion };
+        var missingThird = new MalletState { MalletId = 1 - malletId, TimestampMs = baseTimestampMs + 40.0, ContextVersion = GameEventBus.ContextVersion };
         if (malletId == 0)
         {
             GameEventBus.OnMalletsTracked?.Invoke(first, missingFirst);
             GameEventBus.OnMalletsTracked?.Invoke(second, missingSecond);
+            GameEventBus.OnMalletsTracked?.Invoke(third, missingThird);
         }
         else
         {
             GameEventBus.OnMalletsTracked?.Invoke(missingFirst, first);
             GameEventBus.OnMalletsTracked?.Invoke(missingSecond, second);
+            GameEventBus.OnMalletsTracked?.Invoke(missingThird, third);
         }
     }
 
     private static void PublishStrikeAcrossHeadAInner(Transform headAInner, int malletId, double baseTimestampMs)
     {
         GetHeadSurface(headAInner, out Vector3 surfacePoint, out Vector3 outward);
+        PublishWorldStrike(surfacePoint, outward, malletId, baseTimestampMs);
+    }
 
+    private static void PublishSurfaceCrossing(Vector3 surfacePoint, Vector3 outward, int malletId, double baseTimestampMs)
+    {
         var first = new MalletState
         {
             MalletId = malletId,
@@ -358,19 +384,8 @@ public sealed class MainSceneIntegrationTests
             TimestampMs = baseTimestampMs + 20.0,
             ContextVersion = GameEventBus.ContextVersion
         };
-        var missingFirst = new MalletState
-        {
-            MalletId = 1 - malletId,
-            TimestampMs = baseTimestampMs,
-            ContextVersion = GameEventBus.ContextVersion
-        };
-        var missingSecond = new MalletState
-        {
-            MalletId = 1 - malletId,
-            TimestampMs = baseTimestampMs + 20.0,
-            ContextVersion = GameEventBus.ContextVersion
-        };
-
+        var missingFirst = new MalletState { MalletId = 1 - malletId, TimestampMs = baseTimestampMs, ContextVersion = GameEventBus.ContextVersion };
+        var missingSecond = new MalletState { MalletId = 1 - malletId, TimestampMs = baseTimestampMs + 20.0, ContextVersion = GameEventBus.ContextVersion };
         if (malletId == 0)
         {
             GameEventBus.OnMalletsTracked?.Invoke(first, missingFirst);
