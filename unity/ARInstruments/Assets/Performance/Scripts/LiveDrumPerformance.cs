@@ -38,8 +38,11 @@ public sealed class LiveDrumPerformance : MonoBehaviour
         if (ready)
         {
             hits = new InstrumentHitRuntime(surfaces.Pads);
-            hits.Detection.RearmDistance = .03f;
-            hits.Detection.MinHitIntervalMs = 50.0;
+            hits.Detection.TrackingRecoveryWindowMs = double.PositiveInfinity;
+            hits.Detection.MaxRecoveryDistance = float.PositiveInfinity;
+            hits.Detection.UseSwingSpeedMagnitude = true;
+            hits.Detection.RearmDistance = .005f;
+            hits.Detection.MinHitIntervalMs = 0.0;
             hits.Detection.PeakVelocityWindowMs = 45.0;
             hits.Subscribe();
         }
