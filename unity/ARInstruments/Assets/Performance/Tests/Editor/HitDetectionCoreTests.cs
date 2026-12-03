@@ -130,6 +130,153 @@ public sealed class HitDetectionCoreTests
         Assert.That(hits, Has.Count.EqualTo(1));
     }
 
+    [TestCase(0, false)]
+    [TestCase(1, false)]
+    [TestCase(0, true)]
+    [TestCase(1, true)]
+    public void ShortLoss_RecoversOneCrossingForEitherMallet(int malletId, bool lostEvent)
+    {
+        core.TrackingRecoveryWindowMs = 200;
+        core.Subscribe();
+        Sample(0.2f, 0, malletId: malletId);
+        if (lostEvent)
+            GameEventBus.PublishTrackingLost(malletId, 40);
+        else
+            Sample(float.NaN, 40, malletId: malletId, confidence: 0);
+        Sample(-0.05f, 100, malletId: malletId);
+        Sample(-0.06f, 120, malletId: malletId);
+        Assert.That(hits, Has.Count.EqualTo(1));
+        Assert.That(hits[0].MalletId, Is.EqualTo(malletId));
+        Assert.That(hits[0].HitPosition.z, Is.EqualTo(0).Within(0.0001f));
+    }
+
+    [Test]
+    public void ShortMissingFrames_RecoversWithoutExplicitLostEvent()
+    {
+        core.TrackingRecoveryWindowMs = 200;
+        Sample(0.2f, 0);
+        Sample(-0.05f, 150);
+        Assert.That(hits, Has.Count.EqualTo(1));
+    }
+
+    [TestCase(200, 1)]
+    [TestCase(201, 0)]
+    public void RecoveryWindow_IsMeasuredFromLastValidSample(double resumedAt, int expectedHits)
+    {
+        core.TrackingRecoveryWindowMs = 200;
+        Sample(0.4f, 0);
+        Sample(0, 50, confidence: 0);
+        Sample(0, 150, confidence: 0);
+        Sample(0, 190, confidence: 0);
+        Sample(-0.05f, resumedAt);
+        Assert.That(hits, Has.Count.EqualTo(expectedHits));
+    }
+
+    [TestCase(0.6f, -0.1f, 100, 0f)]
+    [TestCase(0.2f, -0.05f, 10, 0f)]
+    [TestCase(0.02f, -0.02f, 100, 0f)]
+    [TestCase(-0.2f, 0.05f, 100, 0f)]
+    [TestCase(0.2f, -0.05f, 100, 0.2f)]
+    [TestCase(0.2f, 0.02f, 100, 0f)]
+    public void Recovery_RejectsInvalidMovement(float startZ, float endZ, double resumedAt, float x)
+    {
+        core.TrackingRecoveryWindowMs = 200;
+        Sample(startZ, 0, x: x);
+        Sample(0, 5, confidence: 0);
+        Sample(endZ, resumedAt, x: x);
+        Assert.That(hits, Is.Empty);
+        Sample(0.4f, resumedAt + 50);
+        Sample(-0.05f, resumedAt + 100);
+        Assert.That(hits, Has.Count.EqualTo(1), "Rejected recovery must allow subsequent valid strikes.");
+    }
+
+    [Test]
+    public void Recovery_LostEventDoesNotUnlockAlreadyHitMallet()
+    {
+        core.TrackingRecoveryWindowMs = 200;
+        core.Subscribe();
+        Sample(0.2f, 0);
+        Sample(-0.05f, 50);
+        GameEventBus.PublishTrackingLost(0, 60);
+        Sample(0.1f, 80);
+        Sample(-0.05f, 100);
+        Assert.That(hits, Has.Count.EqualTo(1));
+        Sample(0.4f, 120);
+        Sample(-0.05f, 150);
+        Assert.That(hits, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void Recovery_ResetDoesNotBridgePreviousRun()
+    {
+        core.TrackingRecoveryWindowMs = 200;
+        Sample(0.2f, 0);
+        Sample(0, 40, confidence: 0);
+        core.ResetTrackingState();
+        Sample(-0.05f, 100);
+        Assert.That(hits, Is.Empty);
+    }
+
+    [Test]
+    public void Recovery_StaleLossDoesNotEraseRecoveredSample()
+    {
+        core.TrackingRecoveryWindowMs = 200;
+        core.Subscribe();
+        Sample(0.2f, 0);
+        Sample(0, 40, confidence: 0);
+        Sample(0.1f, 60);
+        GameEventBus.PublishTrackingLost(0, 40);
+        Sample(-0.05f, 100);
+        Assert.That(hits, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void NoCooldown_AllowsDistinctStrikesLessThan50MillisecondsApart()
+    {
+        core.RearmDistance = .03f;
+        Sample(.04f, 0);
+        Sample(-.01f, 10);
+        Sample(.04f, 20);
+        Sample(-.01f, 30);
+        Assert.That(core.MinHitIntervalMs, Is.Zero);
+        Assert.That(hits, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void UnlimitedRecovery_AllowsCrossingBeyondOldTimeAndDistanceLimits()
+    {
+        core.TrackingRecoveryWindowMs = double.PositiveInfinity;
+        core.MaxRecoveryDistance = float.PositiveInfinity;
+        Sample(.6f, 0);
+        Sample(0, 100, confidence: 0);
+        Sample(-.1f, 300);
+        Assert.That(hits, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void SwingMagnitude_AllowsObliqueCrossingButNotOutwardCrossing()
+    {
+        core.UseSwingSpeedMagnitude = true;
+        Sample(.01f, 0, x: -.05f);
+        Sample(-.01f, 50, x: .05f);
+        Assert.That(hits, Has.Count.EqualTo(1));
+        core.ResetTrackingState();
+        Sample(-.01f, 100, x: -.05f);
+        Sample(.01f, 150, x: .05f);
+        Assert.That(hits, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void FiveMillimeterLift_RearmsForRepeatedShortStrokes()
+    {
+        core.RearmDistance = .005f;
+        Sample(.04f, 0);
+        Sample(-.01f, 10);
+        Sample(.006f, 20);
+        Sample(-.01f, 30);
+        Assert.That(hits, Has.Count.EqualTo(2));
+    }
+
     [Test]
     public void MalletStoppingInFrontOfSurface_DoesNotTriggerHit()
     {

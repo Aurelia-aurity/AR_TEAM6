@@ -43,6 +43,12 @@ public sealed class HitDetectionCore : IDisposable
     /// <summary>Lookback window in milliseconds to retain peak inward swing velocity across jittery crossing frames (0 disables).</summary>
     public double PeakVelocityWindowMs { get; set; } = 0.0;
 
+    /// <summary>Opt-in recovery window from the last valid sample; positive infinity disables the time limit.</summary>
+    public double TrackingRecoveryWindowMs { get; set; } = 0.0;
+    public float MaxRecoveryDistance { get; set; } = 0.5f;
+    public float MaxRecoverySpeed { get; set; } = 10.0f;
+    public bool UseSwingSpeedMagnitude { get; set; }
+
     private readonly List<InstrumentPad> activePads = new List<InstrumentPad>();
     private readonly MalletHitState leftMallet = new MalletHitState();
     private readonly MalletHitState rightMallet = new MalletHitState();
@@ -178,10 +184,8 @@ public sealed class HitDetectionCore : IDisposable
 
         if (state.Confidence <= 0.0f)
         {
-            // 추적이 재개되면 새 이동 구간부터 판정한다.
             mallet.AcceptTimestamp(state.TimestampMs);
-            mallet.PreviousSample = null;
-            mallet.ClearVelocityHistory();
+            InterruptTracking(mallet);
             return;
         }
 
@@ -192,6 +196,7 @@ public sealed class HitDetectionCore : IDisposable
 
         if (mallet.IsWaitingForLift)
         {
+            mallet.TrackingInterrupted = false;
             mallet.AcceptTimestamp(state.TimestampMs);
             mallet.PreviousSample = state;
             mallet.ClearVelocityHistory();
@@ -202,19 +207,25 @@ public sealed class HitDetectionCore : IDisposable
         MalletState? previous = mallet.PreviousSample;
         if (!previous.HasValue)
         {
+            mallet.TrackingInterrupted = false;
             mallet.AcceptTimestamp(state.TimestampMs);
             mallet.PreviousSample = state;
             return;
         }
 
         double elapsedMs = state.TimestampMs - previous.Value.TimestampMs;
-        if (elapsedMs > MaxTrackingGapMs)
+        bool recovering = mallet.TrackingInterrupted || elapsedMs > MaxTrackingGapMs;
+        mallet.TrackingInterrupted = false;
+        if (recovering && !CanRecover(previous.Value, state, elapsedMs))
         {
             mallet.AcceptTimestamp(state.TimestampMs);
             mallet.PreviousSample = state;
             mallet.ClearVelocityHistory();
             return;
         }
+
+        if (recovering)
+            mallet.ClearVelocityHistory();
 
         float dtSeconds = (float)(elapsedMs / 1000.0);
         if (dtSeconds <= 0f || !IsFinite(dtSeconds))
@@ -277,10 +288,32 @@ public sealed class HitDetectionCore : IDisposable
             return;
         }
 
-        mallet.Unlock();
-        mallet.PreviousSample = null;
-        mallet.ClearVelocityHistory();
+        if (double.IsNaN(TrackingRecoveryWindowMs) || TrackingRecoveryWindowMs <= 0.0)
+            mallet.Unlock();
+        InterruptTracking(mallet);
         mallet.AcceptTimestamp(timestampMs);
+    }
+
+    private void InterruptTracking(MalletHitState mallet)
+    {
+        mallet.TrackingInterrupted = true;
+        mallet.ClearVelocityHistory();
+        if (double.IsNaN(TrackingRecoveryWindowMs) || TrackingRecoveryWindowMs <= 0.0)
+            mallet.PreviousSample = null;
+        // Recovery must not bypass a previous hit's lift requirement.
+    }
+
+    private bool CanRecover(MalletState previous, MalletState current, double elapsedMs)
+    {
+        if (double.IsNaN(TrackingRecoveryWindowMs) || elapsedMs <= 0.0
+            || elapsedMs > TrackingRecoveryWindowMs
+            || float.IsNaN(MaxRecoveryDistance) || MaxRecoveryDistance <= 0f
+            || !IsFinite(MaxRecoverySpeed) || MaxRecoverySpeed <= 0f)
+            return false;
+
+        float distance = Vector3.Distance(previous.Position, current.Position);
+        return IsFinite(distance) && distance <= MaxRecoveryDistance
+            && distance / (elapsedMs / 1000.0) <= MaxRecoverySpeed;
     }
 
     private MalletHitState GetMalletState(int malletId)
@@ -334,10 +367,10 @@ public sealed class HitDetectionCore : IDisposable
     {
         Transform surface = pad.HitSurface;
         contact = default;
-        inwardSpeed = CalculateInwardSpeed(velocity, surface);
+        inwardSpeed = UseSwingSpeedMagnitude ? velocity.magnitude : CalculateInwardSpeed(velocity, surface);
         if (PeakVelocityWindowMs > 0.0 && IsFinite(inwardSpeed) && inwardSpeed > 0.0f)
         {
-            float peakInward = mallet.GetPeakInwardSpeed(surface, timestampMs, PeakVelocityWindowMs);
+            float peakInward = mallet.GetPeakInwardSpeed(surface, timestampMs, PeakVelocityWindowMs, UseSwingSpeedMagnitude);
             if (IsFinite(peakInward) && peakInward > inwardSpeed)
             {
                 inwardSpeed = peakInward;
@@ -514,6 +547,7 @@ public sealed class HitDetectionCore : IDisposable
         private const int VelocityHistoryCapacity = 4;
 
         public MalletState? PreviousSample { get; set; }
+        public bool TrackingInterrupted { get; set; }
         private double? latestTimestampMs;
         public InstrumentPad LockedPad { get; private set; }
         public bool IsWaitingForLift => LockedPad != null;
@@ -570,7 +604,7 @@ public sealed class HitDetectionCore : IDisposable
             }
         }
 
-        public float GetPeakInwardSpeed(Transform surface, double nowMs, double windowMs)
+        public float GetPeakInwardSpeed(Transform surface, double nowMs, double windowMs, bool useMagnitude)
         {
             float best = float.NegativeInfinity;
             double minTime = nowMs - windowMs;
@@ -582,7 +616,7 @@ public sealed class HitDetectionCore : IDisposable
                     continue;
                 }
 
-                float speed = CalculateInwardSpeed(velocityRing[i], surface);
+                float speed = useMagnitude ? velocityRing[i].magnitude : CalculateInwardSpeed(velocityRing[i], surface);
                 if (IsFinite(speed) && speed > best)
                 {
                     best = speed;
@@ -604,6 +638,7 @@ public sealed class HitDetectionCore : IDisposable
         public void ResetTracking()
         {
             PreviousSample = null;
+            TrackingInterrupted = false;
             latestTimestampMs = null;
             HasLastHitTimestamp = false;
             LastHitTimestampMs = 0.0;
