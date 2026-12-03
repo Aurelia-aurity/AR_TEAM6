@@ -43,6 +43,11 @@ public sealed class HitDetectionCore : IDisposable
     /// <summary>Lookback window in milliseconds to retain peak inward swing velocity across jittery crossing frames (0 disables).</summary>
     public double PeakVelocityWindowMs { get; set; } = 0.0;
 
+    /// <summary>Opt-in recovery window measured from the last valid sample, not the last lost notification.</summary>
+    public double TrackingRecoveryWindowMs { get; set; } = 0.0;
+    public float MaxRecoveryDistance { get; set; } = 0.5f;
+    public float MaxRecoverySpeed { get; set; } = 10.0f;
+
     private readonly List<InstrumentPad> activePads = new List<InstrumentPad>();
     private readonly MalletHitState leftMallet = new MalletHitState();
     private readonly MalletHitState rightMallet = new MalletHitState();
@@ -178,10 +183,8 @@ public sealed class HitDetectionCore : IDisposable
 
         if (state.Confidence <= 0.0f)
         {
-            // 추적이 재개되면 새 이동 구간부터 판정한다.
             mallet.AcceptTimestamp(state.TimestampMs);
-            mallet.PreviousSample = null;
-            mallet.ClearVelocityHistory();
+            InterruptTracking(mallet);
             return;
         }
 
@@ -192,6 +195,7 @@ public sealed class HitDetectionCore : IDisposable
 
         if (mallet.IsWaitingForLift)
         {
+            mallet.TrackingInterrupted = false;
             mallet.AcceptTimestamp(state.TimestampMs);
             mallet.PreviousSample = state;
             mallet.ClearVelocityHistory();
@@ -202,19 +206,25 @@ public sealed class HitDetectionCore : IDisposable
         MalletState? previous = mallet.PreviousSample;
         if (!previous.HasValue)
         {
+            mallet.TrackingInterrupted = false;
             mallet.AcceptTimestamp(state.TimestampMs);
             mallet.PreviousSample = state;
             return;
         }
 
         double elapsedMs = state.TimestampMs - previous.Value.TimestampMs;
-        if (elapsedMs > MaxTrackingGapMs)
+        bool recovering = mallet.TrackingInterrupted || elapsedMs > MaxTrackingGapMs;
+        mallet.TrackingInterrupted = false;
+        if (recovering && !CanRecover(previous.Value, state, elapsedMs))
         {
             mallet.AcceptTimestamp(state.TimestampMs);
             mallet.PreviousSample = state;
             mallet.ClearVelocityHistory();
             return;
         }
+
+        if (recovering)
+            mallet.ClearVelocityHistory();
 
         float dtSeconds = (float)(elapsedMs / 1000.0);
         if (dtSeconds <= 0f || !IsFinite(dtSeconds))
@@ -277,10 +287,32 @@ public sealed class HitDetectionCore : IDisposable
             return;
         }
 
-        mallet.Unlock();
-        mallet.PreviousSample = null;
-        mallet.ClearVelocityHistory();
+        if (!IsFinite(TrackingRecoveryWindowMs) || TrackingRecoveryWindowMs <= 0.0)
+            mallet.Unlock();
+        InterruptTracking(mallet);
         mallet.AcceptTimestamp(timestampMs);
+    }
+
+    private void InterruptTracking(MalletHitState mallet)
+    {
+        mallet.TrackingInterrupted = true;
+        mallet.ClearVelocityHistory();
+        if (!IsFinite(TrackingRecoveryWindowMs) || TrackingRecoveryWindowMs <= 0.0)
+            mallet.PreviousSample = null;
+        // Recovery must not bypass a previous hit's lift requirement.
+    }
+
+    private bool CanRecover(MalletState previous, MalletState current, double elapsedMs)
+    {
+        if (!IsFinite(TrackingRecoveryWindowMs) || elapsedMs <= 0.0
+            || elapsedMs > TrackingRecoveryWindowMs
+            || !IsFinite(MaxRecoveryDistance) || MaxRecoveryDistance <= 0f
+            || !IsFinite(MaxRecoverySpeed) || MaxRecoverySpeed <= 0f)
+            return false;
+
+        float distance = Vector3.Distance(previous.Position, current.Position);
+        return IsFinite(distance) && distance <= MaxRecoveryDistance
+            && distance / (elapsedMs / 1000.0) <= MaxRecoverySpeed;
     }
 
     private MalletHitState GetMalletState(int malletId)
@@ -514,6 +546,7 @@ public sealed class HitDetectionCore : IDisposable
         private const int VelocityHistoryCapacity = 4;
 
         public MalletState? PreviousSample { get; set; }
+        public bool TrackingInterrupted { get; set; }
         private double? latestTimestampMs;
         public InstrumentPad LockedPad { get; private set; }
         public bool IsWaitingForLift => LockedPad != null;
@@ -604,6 +637,7 @@ public sealed class HitDetectionCore : IDisposable
         public void ResetTracking()
         {
             PreviousSample = null;
+            TrackingInterrupted = false;
             latestTimestampMs = null;
             HasLastHitTimestamp = false;
             LastHitTimestampMs = 0.0;

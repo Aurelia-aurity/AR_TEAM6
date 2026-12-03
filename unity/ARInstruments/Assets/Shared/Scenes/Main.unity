@@ -1079,7 +1079,7 @@ MonoBehaviour:
   minVelocityToTrigger: 1.2
   maxVelocityToMap: 12
   maxTrackingGapMs: 150
-  minHitIntervalMs: 50
+  minHitIntervalMs: 0
   peakVelocityWindowMs: 45
 --- !u!4 &1044058834
 Transform:
