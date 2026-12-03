@@ -5,8 +5,8 @@ public abstract class InstrumentSoundProfile : ScriptableObject
 {
     public const int StrengthCount = 3;
     public const float PlaybackGain = 1.0f;
-    // Temporary listening comparison: restore true and PlaybackGain to 0.35f afterward.
-    public static readonly bool OutputLimiterEnabled = false;
+    // Temporary listening comparison: unity gain with output peak protection enabled.
+    public static readonly bool OutputLimiterEnabled = true;
     public const float MaxGain = 5f;
     public const float MinPitch = 0.5f;
     public const float MaxPitch = 1.5f;
