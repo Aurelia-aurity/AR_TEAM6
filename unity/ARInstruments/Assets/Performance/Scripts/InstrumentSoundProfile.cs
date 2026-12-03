@@ -4,7 +4,9 @@ using UnityEngine;
 public abstract class InstrumentSoundProfile : ScriptableObject
 {
     public const int StrengthCount = 3;
-    public const float PlaybackGain = 0.35f;
+    public const float PlaybackGain = 1.0f;
+    // Temporary listening comparison: restore true and PlaybackGain to 0.35f afterward.
+    public static readonly bool OutputLimiterEnabled = false;
     public const float MaxGain = 5f;
     public const float MinPitch = 0.5f;
     public const float MaxPitch = 1.5f;

@@ -32,6 +32,7 @@ public sealed class InstrumentOutputLimiter : MonoBehaviour
 
     private void OnAudioFilterRead(float[] data, int channels)
     {
-        limiter.Process(data, channels, sampleRate);
+        if (InstrumentSoundProfile.OutputLimiterEnabled)
+            limiter.Process(data, channels, sampleRate);
     }
 }
