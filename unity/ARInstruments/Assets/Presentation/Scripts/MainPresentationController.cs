@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 
 /// <summary>
@@ -13,8 +14,17 @@ public sealed class MainPresentationController : MonoBehaviour
     [SerializeField] private CalibrationManager calibrationManager;
     [SerializeField] private TrackingStatusHud statusHud;
     [SerializeField] private MainAdminPanel adminPanel;
+    [SerializeField] private bool autoStartOnPlay = true;
 
     private bool isSyncingInstrument;
+    private bool autoStartTriggered;
+    private Coroutine autoStartCoroutine;
+
+    public bool AutoStartOnPlay
+    {
+        get => autoStartOnPlay;
+        set => autoStartOnPlay = value;
+    }
 
     private void OnEnable()
     {
@@ -51,10 +61,23 @@ public sealed class MainPresentationController : MonoBehaviour
         {
             controlBar.State.ReportRunning(GameEventBus.IsSessionRunning);
         }
+
+        autoStartTriggered = false;
+        if (autoStartOnPlay && Application.isPlaying)
+        {
+            autoStartCoroutine = StartCoroutine(AutoStartAfterFirstFrame());
+        }
     }
 
     private void OnDisable()
     {
+        if (autoStartCoroutine != null)
+        {
+            StopCoroutine(autoStartCoroutine);
+            autoStartCoroutine = null;
+        }
+        autoStartTriggered = false;
+
         if (controlBar != null)
         {
             controlBar.State.RunRequested -= OnRunRequested;
@@ -65,6 +88,41 @@ public sealed class MainPresentationController : MonoBehaviour
         GameEventBus.OnRunSessionCompleted -= OnRunSessionCompleted;
         GameEventBus.OnSessionRunningChanged -= OnSessionRunningChanged;
         GameEventBus.OnInstrumentSelected -= OnBusInstrumentSelected;
+    }
+
+    private IEnumerator AutoStartAfterFirstFrame()
+    {
+        yield return null;
+        autoStartCoroutine = null;
+        TryTriggerAutoStart(forceInTests: false);
+    }
+
+    internal bool TryTriggerAutoStart(bool forceInTests = false)
+    {
+        if (!isActiveAndEnabled || !autoStartOnPlay || autoStartTriggered)
+        {
+            return false;
+        }
+
+        if (!forceInTests && IsAutomatedTestEnvironment())
+        {
+            return false;
+        }
+
+        autoStartTriggered = true;
+        if (controlBar != null && !controlBar.State.IsRunning && !controlBar.State.IsPending
+            && !GameEventBus.IsSessionRunning)
+        {
+            controlBar.State.ToggleRun();
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsAutomatedTestEnvironment()
+    {
+        return Application.isBatchMode || GameObject.Find("Code-based tests runner") != null;
     }
 
     private void OnRunRequested(int requestId, bool requestedRunning)

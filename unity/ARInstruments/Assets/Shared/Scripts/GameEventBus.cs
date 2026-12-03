@@ -145,6 +145,9 @@ public static class GameEventBus
         OnRawMalletSample = null;
         OnCalibrationCompleted = null;
         OnCalibrationReset = null;
+        OnMalletColorCalibrationUpdated = null;
+        OnMalletColorCalibrationReset = null;
+        OnMalletTrackingDiagnostic = null;
         OnValidHit = null;
     }
 
@@ -176,6 +179,33 @@ public static class GameEventBus
     public static void PublishCalibrationReset()
     {
         OnCalibrationReset?.Invoke();
+    }
+
+    // B -> A: runtime HSV threshold calibration for mallet 0 (left) or 1 (right).
+    public static event Action<int, Vector3, Vector3> OnMalletColorCalibrationUpdated;
+    public static event Action OnMalletColorCalibrationReset;
+
+    public static void PublishMalletColorCalibration(int malletId, Vector3 lowerHsv, Vector3 upperHsv)
+    {
+        if (malletId != 0 && malletId != 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(malletId));
+        }
+
+        OnMalletColorCalibrationUpdated?.Invoke(malletId, lowerHsv, upperHsv);
+    }
+
+    public static void PublishMalletColorCalibrationReset()
+    {
+        OnMalletColorCalibrationReset?.Invoke();
+    }
+
+    // A -> B: per-frame tracking mode and pixel count diagnostic (zero-GC struct).
+    public static event Action<MalletTrackingDiagnostic> OnMalletTrackingDiagnostic;
+
+    public static void PublishMalletTrackingDiagnostic(MalletTrackingDiagnostic diagnostic)
+    {
+        OnMalletTrackingDiagnostic?.Invoke(diagnostic);
     }
 
     // C -> presentation and audio: one valid hit.

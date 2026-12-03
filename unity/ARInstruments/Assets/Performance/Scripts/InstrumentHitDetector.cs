@@ -31,6 +31,8 @@ public sealed class InstrumentHitDetector : MonoBehaviour
     [SerializeField, Min(0.1f)] private float minVelocityToTrigger = 1.2f;
     [SerializeField, Min(0.5f)] private float maxVelocityToMap = 12.0f;
     [SerializeField, Min(16.0f)] private float maxTrackingGapMs = 150.0f;
+    [SerializeField, Min(0.0f)] private float minHitIntervalMs = 50.0f;
+    [SerializeField, Min(0.0f)] private float peakVelocityWindowMs = 45.0f;
 
     private HitDetectionCore core;
     private readonly List<GameObject> spawnedSurfaces = new List<GameObject>();
@@ -44,7 +46,9 @@ public sealed class InstrumentHitDetector : MonoBehaviour
             RearmDistance = rearmDistance,
             MinVelocityToTrigger = minVelocityToTrigger,
             MaxVelocityToMap = maxVelocityToMap,
-            MaxTrackingGapMs = maxTrackingGapMs
+            MaxTrackingGapMs = maxTrackingGapMs,
+            MinHitIntervalMs = minHitIntervalMs,
+            PeakVelocityWindowMs = peakVelocityWindowMs
         };
 
         RebuildPads(GameEventBus.SelectedInstrument);

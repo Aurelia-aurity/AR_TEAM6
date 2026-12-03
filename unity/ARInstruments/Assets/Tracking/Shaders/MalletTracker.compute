@@ -1,7 +1,10 @@
 #pragma kernel CSMain
+#pragma kernel CSTrackCluster
 
 // 手机摄像头的输入画面
 Texture2D<float4> InputTexture;
+// 上一帧画面（用于 CSTrackCluster 帧间运动加权）
+Texture2D<float4> PrevTexture;
 
 // 左右手 HSV 阈值 (注意：在 HLSL 中，H, S, V 的范围都是 0.0 ~ 1.0)
 float3 LeftLowerHSV;
@@ -9,16 +12,52 @@ float3 LeftUpperHSV;
 float3 RightLowerHSV;
 float3 RightUpperHSV;
 
-// 方向归一化参数：先应用 VerticallyMirrored，再应用 ClockwiseRotation (0/90/180/270)
+// 方向归一化参数：先按 TextureStartsAtTop 转成 top-down 坐标，再应用 VerticallyMirrored，最后 ClockwiseRotation (0/90/180/270)
 int ClockwiseRotation;
 int VerticallyMirrored;
+int TextureStartsAtTop;
+int ConvertLinearToSrgb;
+int HasPrevFrame;
 
-// 显存数据输出通道
-// [0]=左手X坐标和, [1]=左手Y坐标和, [2]=左手面积像素数
-// [3]=右手X坐标和, [4]=右手Y坐标和, [5]=右手面积像素数
+// 局部 ROI 门控: xy = 预测 top-down 质心像素坐标, z = 半径(px), w > 0.5 时启用
+float4 LeftRoi;
+float4 RightRoi;
+// L->R 空间排斥区: xy = 上一帧已确认左手质心, z = 排斥半径(px), w > 0.5 时启用
+float4 LeftExclusion;
+
+// 兼容旧 CSMain 的显存数据输出通道
+// [0..2]=左手全图(sumX, sumY, count), [3..5]=右手全图(sumX, sumY, count)
+// [6..8]=左手ROI(sumX, sumY, count),  [9..11]=右手ROI(sumX, sumY, count)
 RWStructuredBuffer<uint> ResultBuffer;
 
-groupshared uint gs_Accum[6];
+// CSTrackCluster 网格聚类输出缓冲（长度 1680 uints）:
+// [0..15]      Header: [0..2]=L Full raw, [3..5]=R Full raw, [6..8]=L ROI raw, [9..11]=R ROI raw, [12..15]=moving counts
+// [16..591]    L Full 16x9 Grid (144 cells * 4 uints: weightedSumX, weightedSumY, weightSum, rawCount)
+// [592..1167]  R Full 16x9 Grid (144 cells * 4 uints)
+// [1168..1423] L ROI  8x8  Grid (64 cells * 4 uints)
+// [1424..1679] R ROI  8x8  Grid (64 cells * 4 uints)
+RWStructuredBuffer<uint> ClusterBuffer;
+
+groupshared uint gs_Accum[12];
+
+static const uint FULL_GRID_COLS = 16u;
+static const uint FULL_GRID_ROWS = 9u;
+static const uint ROI_GRID_DIM = 8u;
+static const uint OFFSET_LEFT_FULL_GRID = 16u;
+static const uint OFFSET_RIGHT_FULL_GRID = 592u;
+static const uint OFFSET_LEFT_ROI_GRID = 1168u;
+static const uint OFFSET_RIGHT_ROI_GRID = 1424u;
+
+float3 LinearToSrgb(float3 c)
+{
+    c = saturate(c);
+    float3 lo = c * 12.92;
+    float3 hi = 1.055 * pow(max(c, 0.0), 1.0 / 2.4) - 0.055;
+    return saturate(float3(
+        c.r <= 0.0031308 ? lo.r : hi.r,
+        c.g <= 0.0031308 ? lo.g : hi.g,
+        c.b <= 0.0031308 ? lo.b : hi.b));
+}
 
 // RGB 转 HSV 的核心算法 (GPU 极速版)
 float3 RGBtoHSV(float3 c)
@@ -41,30 +80,74 @@ bool MatchHSV(float3 hsv, float3 lower, float3 upper)
            hsv.z >= lower.z && hsv.z <= upper.z;
 }
 
-uint2 NormalizePixelCoordinates(uint2 rawCoord, uint width, uint height)
+// 高光/暗部与低饱和度抑制权重：剔除过曝白光和极暗噪点，高饱和色度像素给更高权重 (0..2)
+uint ComputeColorQualityWeight(float3 hsv, float3 lower)
 {
-    uint y1 = (VerticallyMirrored != 0) ? (height - 1u - rawCoord.y) : rawCoord.y;
-    int rot = ((ClockwiseRotation % 360) + 360) % 360;
-    if (rot == 90)
+    // 抑制白光反光 (高V极低S) 与极暗阴影 (极低V)
+    if ((hsv.z > 0.96 && hsv.y < 0.20) || hsv.z < 0.12)
     {
-        return uint2(y1, rawCoord.x);
+        return 0u;
     }
-    if (rot == 180)
-    {
-        return uint2(width - 1u - rawCoord.x, y1);
-    }
-    if (rot == 270)
-    {
-        return uint2(height - 1u - y1, width - 1u - rawCoord.x);
-    }
-    return uint2(rawCoord.x, height - 1u - y1);
+
+    float strongSat = max(lower.y + 0.12, 0.35);
+    return (hsv.y >= strongSat && hsv.z >= 0.22 && hsv.z <= 0.96) ? 2u : 1u;
 }
 
-// 8x8 线程组，每次并发处理 64 个像素
+uint NormalizeRotation(int rot)
+{
+    int r = rot % 360;
+    if (r < 0)
+    {
+        r += 360;
+    }
+    return (uint)r;
+}
+
+uint2 NormalizePixelCoordinates(uint2 rawCoord, uint width, uint height)
+{
+    uint topY = (TextureStartsAtTop != 0) ? rawCoord.y : (height - 1u - rawCoord.y);
+    uint y1 = (VerticallyMirrored != 0) ? (height - 1u - topY) : topY;
+    uint rot = NormalizeRotation(ClockwiseRotation);
+    if (rot == 90u)
+    {
+        return uint2(height - 1u - y1, rawCoord.x);
+    }
+    if (rot == 180u)
+    {
+        return uint2(width - 1u - rawCoord.x, height - 1u - y1);
+    }
+    if (rot == 270u)
+    {
+        return uint2(y1, width - 1u - rawCoord.x);
+    }
+    return uint2(rawCoord.x, y1);
+}
+
+bool IsInsideCircle(uint2 oriented, float4 circle)
+{
+    if (circle.w <= 0.5 || circle.z <= 0.0)
+    {
+        return false;
+    }
+
+    float dx = (float)oriented.x - circle.x;
+    float dy = (float)oriented.y - circle.y;
+    return (dx * dx + dy * dy) <= (circle.z * circle.z);
+}
+
+void AccumulateCell(uint baseOffset, uint2 oriented, uint weight)
+{
+    InterlockedAdd(ClusterBuffer[baseOffset + 0u], oriented.x * weight);
+    InterlockedAdd(ClusterBuffer[baseOffset + 1u], oriented.y * weight);
+    InterlockedAdd(ClusterBuffer[baseOffset + 2u], weight);
+    InterlockedAdd(ClusterBuffer[baseOffset + 3u], 1u);
+}
+
+// 兼容旧版内核：保持 ResultBuffer[0..11] 行为不变以兼容既有测试
 [numthreads(8, 8, 1)]
 void CSMain(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
 {
-    if (groupIndex < 6)
+    if (groupIndex < 12)
     {
         gs_Accum[groupIndex] = 0;
     }
@@ -76,8 +159,13 @@ void CSMain(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
 
     if (id.x < width && id.y < height)
     {
-        float4 color = InputTexture[id.xy];
-        float3 hsv = RGBtoHSV(color.rgb);
+        float3 rgb = InputTexture[id.xy].rgb;
+        if (ConvertLinearToSrgb != 0)
+        {
+            rgb = LinearToSrgb(rgb);
+        }
+
+        float3 hsv = RGBtoHSV(rgb);
         bool leftMatch = MatchHSV(hsv, LeftLowerHSV, LeftUpperHSV);
         bool rightMatch = MatchHSV(hsv, RightLowerHSV, RightUpperHSV);
 
@@ -90,6 +178,13 @@ void CSMain(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
                 InterlockedAdd(gs_Accum[0], oriented.x);
                 InterlockedAdd(gs_Accum[1], oriented.y);
                 InterlockedAdd(gs_Accum[2], 1);
+
+                if (IsInsideCircle(oriented, LeftRoi))
+                {
+                    InterlockedAdd(gs_Accum[6], oriented.x);
+                    InterlockedAdd(gs_Accum[7], oriented.y);
+                    InterlockedAdd(gs_Accum[8], 1);
+                }
             }
 
             if (rightMatch)
@@ -97,14 +192,155 @@ void CSMain(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
                 InterlockedAdd(gs_Accum[3], oriented.x);
                 InterlockedAdd(gs_Accum[4], oriented.y);
                 InterlockedAdd(gs_Accum[5], 1);
+
+                if (IsInsideCircle(oriented, RightRoi))
+                {
+                    InterlockedAdd(gs_Accum[9], oriented.x);
+                    InterlockedAdd(gs_Accum[10], oriented.y);
+                    InterlockedAdd(gs_Accum[11], 1);
+                }
             }
         }
     }
 
     GroupMemoryBarrierWithGroupSync();
 
-    if (groupIndex < 6 && gs_Accum[groupIndex] > 0)
+    if (groupIndex < 12 && gs_Accum[groupIndex] > 0)
     {
         InterlockedAdd(ResultBuffer[groupIndex], gs_Accum[groupIndex]);
+    }
+}
+
+// 升级版追踪内核：双空间色度抑制 + 帧间运动加权 + 16x9/8x8 密度聚类网格 + L/R 空间排斥
+[numthreads(8, 8, 1)]
+void CSTrackCluster(uint3 id : SV_DispatchThreadID)
+{
+    uint width;
+    uint height;
+    InputTexture.GetDimensions(width, height);
+
+    if (id.x >= width || id.y >= height)
+    {
+        return;
+    }
+
+    float3 rgb = InputTexture[id.xy].rgb;
+    if (ConvertLinearToSrgb != 0)
+    {
+        rgb = LinearToSrgb(rgb);
+    }
+
+    float3 hsv = RGBtoHSV(rgb);
+    bool leftMatch = MatchHSV(hsv, LeftLowerHSV, LeftUpperHSV);
+    bool rightMatch = MatchHSV(hsv, RightLowerHSV, RightUpperHSV);
+
+    if (!leftMatch && !rightMatch)
+    {
+        return;
+    }
+
+    uint leftColorWeight = leftMatch ? ComputeColorQualityWeight(hsv, LeftLowerHSV) : 0u;
+    uint rightColorWeight = rightMatch ? ComputeColorQualityWeight(hsv, RightLowerHSV) : 0u;
+    if (leftColorWeight == 0u && rightColorWeight == 0u)
+    {
+        return;
+    }
+
+    // 帧间运动加权：运动像素权重提升 2x~4x，静止仍保留基础权重 1x
+    uint motionBoost = 1u;
+    bool isMoving = false;
+    if (HasPrevFrame != 0)
+    {
+        float3 prevRgb = PrevTexture[id.xy].rgb;
+        if (ConvertLinearToSrgb != 0)
+        {
+            prevRgb = LinearToSrgb(prevRgb);
+        }
+
+        float motion = length(rgb - prevRgb);
+        if (motion >= 0.18)
+        {
+            motionBoost = 4u;
+            isMoving = true;
+        }
+        else if (motion >= 0.08)
+        {
+            motionBoost = 2u;
+            isMoving = true;
+        }
+    }
+
+    uint2 oriented = NormalizePixelCoordinates(id.xy, width, height);
+    uint rot = NormalizeRotation(ClockwiseRotation);
+    bool swapsAxes = (rot == 90u || rot == 270u);
+    uint orientedWidth = max(1u, swapsAxes ? height : width);
+    uint orientedHeight = max(1u, swapsAxes ? width : height);
+
+    uint fullCellX = min(FULL_GRID_COLS - 1u, (oriented.x * FULL_GRID_COLS) / orientedWidth);
+    uint fullCellY = min(FULL_GRID_ROWS - 1u, (oriented.y * FULL_GRID_ROWS) / orientedHeight);
+    uint fullCellIdx = fullCellY * FULL_GRID_COLS + fullCellX;
+
+    if (leftColorWeight > 0u)
+    {
+        uint w = leftColorWeight * motionBoost;
+        InterlockedAdd(ClusterBuffer[0u], oriented.x);
+        InterlockedAdd(ClusterBuffer[1u], oriented.y);
+        InterlockedAdd(ClusterBuffer[2u], 1u);
+        if (isMoving)
+        {
+            InterlockedAdd(ClusterBuffer[12u], 1u);
+        }
+        AccumulateCell(OFFSET_LEFT_FULL_GRID + fullCellIdx * 4u, oriented, w);
+
+        if (IsInsideCircle(oriented, LeftRoi))
+        {
+            InterlockedAdd(ClusterBuffer[6u], oriented.x);
+            InterlockedAdd(ClusterBuffer[7u], oriented.y);
+            InterlockedAdd(ClusterBuffer[8u], 1u);
+            if (isMoving)
+            {
+                InterlockedAdd(ClusterBuffer[14u], 1u);
+            }
+
+            float invDiam = 1.0 / max(1.0, 2.0 * LeftRoi.z);
+            float nx = saturate(((float)oriented.x - (LeftRoi.x - LeftRoi.z)) * invDiam);
+            float ny = saturate(((float)oriented.y - (LeftRoi.y - LeftRoi.z)) * invDiam);
+            uint rx = min(ROI_GRID_DIM - 1u, (uint)(nx * (float)ROI_GRID_DIM));
+            uint ry = min(ROI_GRID_DIM - 1u, (uint)(ny * (float)ROI_GRID_DIM));
+            uint roiCellIdx = ry * ROI_GRID_DIM + rx;
+            AccumulateCell(OFFSET_LEFT_ROI_GRID + roiCellIdx * 4u, oriented, w);
+        }
+    }
+
+    if (rightColorWeight > 0u && !IsInsideCircle(oriented, LeftExclusion))
+    {
+        uint w = rightColorWeight * motionBoost;
+        InterlockedAdd(ClusterBuffer[3u], oriented.x);
+        InterlockedAdd(ClusterBuffer[4u], oriented.y);
+        InterlockedAdd(ClusterBuffer[5u], 1u);
+        if (isMoving)
+        {
+            InterlockedAdd(ClusterBuffer[13u], 1u);
+        }
+        AccumulateCell(OFFSET_RIGHT_FULL_GRID + fullCellIdx * 4u, oriented, w);
+
+        if (IsInsideCircle(oriented, RightRoi))
+        {
+            InterlockedAdd(ClusterBuffer[9u], oriented.x);
+            InterlockedAdd(ClusterBuffer[10u], oriented.y);
+            InterlockedAdd(ClusterBuffer[11u], 1u);
+            if (isMoving)
+            {
+                InterlockedAdd(ClusterBuffer[15u], 1u);
+            }
+
+            float invDiam = 1.0 / max(1.0, 2.0 * RightRoi.z);
+            float nx = saturate(((float)oriented.x - (RightRoi.x - RightRoi.z)) * invDiam);
+            float ny = saturate(((float)oriented.y - (RightRoi.y - RightRoi.z)) * invDiam);
+            uint rx = min(ROI_GRID_DIM - 1u, (uint)(nx * (float)ROI_GRID_DIM));
+            uint ry = min(ROI_GRID_DIM - 1u, (uint)(ny * (float)ROI_GRID_DIM));
+            uint roiCellIdx = ry * ROI_GRID_DIM + rx;
+            AccumulateCell(OFFSET_RIGHT_ROI_GRID + roiCellIdx * 4u, oriented, w);
+        }
     }
 }

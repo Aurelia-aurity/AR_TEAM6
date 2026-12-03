@@ -34,6 +34,10 @@ public sealed class MainAdminPanel : MonoBehaviour
     private double lastDiagnosticTimestampMs;
 
     private GameObject panelRoot;
+    private RectTransform safeArea;
+    private Rect lastAppliedSafeArea;
+    private int lastScreenWidth;
+    private int lastScreenHeight;
     private Text cameraButtonLabel;
     private Text calibrationButtonLabel;
     private Text calibrationStatusLabel;
@@ -97,6 +101,11 @@ public sealed class MainAdminPanel : MonoBehaviour
             Destroy(ownedFont);
             ownedFont = null;
         }
+    }
+
+    private void Update()
+    {
+        ApplySafeArea();
     }
 
     public void ConfigureTargets(Transform janggu, Transform buk, CalibrationManager calibration)
@@ -328,9 +337,17 @@ public sealed class MainAdminPanel : MonoBehaviour
     {
         if (cameraButtonLabel != null)
         {
-            cameraButtonLabel.text = string.IsNullOrEmpty(selectedCameraDevice)
-                ? "카메라: 자동 선택"
-                : $"카메라: {selectedCameraDevice}";
+            if (string.IsNullOrEmpty(selectedCameraDevice))
+            {
+                string autoMatched = CameraDeviceSelector.ResolveAutoDeviceName(WebCamTexture.devices);
+                cameraButtonLabel.text = string.IsNullOrEmpty(autoMatched)
+                    ? "카메라: 자동 (없음)"
+                    : $"카메라: 자동 ({autoMatched})";
+            }
+            else
+            {
+                cameraButtonLabel.text = $"카메라: {selectedCameraDevice}";
+            }
         }
     }
 
@@ -424,22 +441,30 @@ public sealed class MainAdminPanel : MonoBehaviour
         }
 
         RectTransform canvasRect = CreateRect("AdminPanelCanvas", transform);
+        Stretch(canvasRect);
         var canvas = canvasRect.gameObject.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.overrideSorting = true;
         canvas.sortingOrder = 98;
-        var scaler = canvasRect.gameObject.AddComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1280, 720);
-        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+        if (canvas.isRootCanvas)
+        {
+            var scaler = canvasRect.gameObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1280, 720);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+        }
         canvasRect.gameObject.AddComponent<GraphicRaycaster>();
 
-        RectTransform panel = CreateRect("AdminPanel", canvasRect);
+        safeArea = CreateRect("SafeArea", canvasRect);
+        Stretch(safeArea);
+        ApplySafeArea();
+
+        RectTransform panel = CreateRect("AdminPanel", safeArea);
         panel.anchorMin = new Vector2(0f, 0f);
         panel.anchorMax = new Vector2(0f, 1f);
         panel.pivot = new Vector2(0f, 0.5f);
-        panel.offsetMin = new Vector2(16f, 108f);
-        panel.offsetMax = new Vector2(306f, -64f);
+        panel.offsetMin = new Vector2(12f, 92f);
+        panel.offsetMax = new Vector2(302f, -56f);
         panel.gameObject.AddComponent<Image>().color = new Color32(18, 28, 41, 236);
         panelRoot = panel.gameObject;
 
@@ -566,6 +591,28 @@ public sealed class MainAdminPanel : MonoBehaviour
         var rect = (RectTransform)new GameObject(name, typeof(RectTransform)).transform;
         rect.SetParent(parent, false);
         return rect;
+    }
+
+    private void ApplySafeArea()
+    {
+        if (safeArea == null || Screen.width <= 0 || Screen.height <= 0)
+        {
+            return;
+        }
+
+        Rect safe = Screen.safeArea;
+        if (safe == lastAppliedSafeArea && Screen.width == lastScreenWidth && Screen.height == lastScreenHeight)
+        {
+            return;
+        }
+
+        lastAppliedSafeArea = safe;
+        lastScreenWidth = Screen.width;
+        lastScreenHeight = Screen.height;
+        safeArea.anchorMin = new Vector2(safe.xMin / Screen.width, safe.yMin / Screen.height);
+        safeArea.anchorMax = new Vector2(safe.xMax / Screen.width, safe.yMax / Screen.height);
+        safeArea.offsetMin = Vector2.zero;
+        safeArea.offsetMax = Vector2.zero;
     }
 
     private static void Stretch(RectTransform rect)

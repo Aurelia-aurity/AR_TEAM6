@@ -17,6 +17,7 @@ public sealed class CameraFramePresenter : MonoBehaviour
     [SerializeField, Tooltip("Marker calibration JSON path, relative to the repository root or absolute.")]
     private string markerCalibrationProfilePath = LiveMarkerAxes.DefaultCalibrationProfilePath;
     private LiveMarkerAxes markerAxes;
+    private MalletColorPickerController colorPicker;
 
     private CameraDisplayView display;
     private string activeCameraId;
@@ -42,6 +43,12 @@ public sealed class CameraFramePresenter : MonoBehaviour
                 session.Bind(markerAxes, bar.State);
             }
         }
+        ScreenControlBar resolvedBar = ScreenControlBar.Resolve(this, null);
+        if (resolvedBar != null)
+        {
+            colorPicker = GetComponent<MalletColorPickerController>() ?? gameObject.AddComponent<MalletColorPickerController>();
+            colorPicker.Bind(display, resolvedBar, markerAxes);
+        }
         activeCameraId = cameraId;
         hasState = false;
         lastFrameAtMs = double.NegativeInfinity;
@@ -64,6 +71,7 @@ public sealed class CameraFramePresenter : MonoBehaviour
         GameEventBus.OnCameraInputStateChanged -= OnInputStateChanged;
         GameEventBus.OnCameraFrameReceived -= OnFrameReceived;
         hasState = false;
+        colorPicker?.ClearFrame();
         if (display != null)
             display.ShowWaiting();
     }
@@ -113,15 +121,21 @@ public sealed class CameraFramePresenter : MonoBehaviour
             case CameraInputState.Streaming:
                 // A state event never restores an old texture. Wait for a frame.
                 if (newSession || !wasStreaming)
+                {
+                    colorPicker?.ClearFrame();
                     display.ShowWaiting("Waiting for a new camera frame.");
+                }
                 break;
             case CameraInputState.Error:
+                colorPicker?.ClearFrame();
                 display.ShowError(ErrorDescription(state));
                 break;
             case CameraInputState.Stopped:
+                colorPicker?.ClearFrame();
                 display.ShowWaiting("Camera input stopped.");
                 break;
             default:
+                colorPicker?.ClearFrame();
                 display.ShowWaiting("Waiting for camera input.");
                 break;
         }
@@ -142,7 +156,10 @@ public sealed class CameraFramePresenter : MonoBehaviour
         lastFrameAtMs = frame.ReceivedAtMs;
         if (display.PresentFrame(frame.Texture, frame.ClockwiseRotation, frame.VerticallyMirrored,
             string.IsNullOrEmpty(currentState.DeviceName) ? "Camera input active." : currentState.DeviceName))
+        {
+            colorPicker?.UpdateFrame(frame);
             markerAxes?.Submit(frame, currentState.DeviceName);
+        }
     }
 
     private static bool IsValidTime(double value) =>

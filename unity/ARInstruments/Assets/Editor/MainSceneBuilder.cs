@@ -223,6 +223,7 @@ public static class MainSceneBuilder
         controllerSo.FindProperty("calibrationManager").objectReferenceValue = calibration;
         controllerSo.FindProperty("statusHud").objectReferenceValue = statusHud;
         controllerSo.FindProperty("adminPanel").objectReferenceValue = adminPanel;
+        controllerSo.FindProperty("autoStartOnPlay").boolValue = true;
         controllerSo.ApplyModifiedPropertiesWithoutUndo();
     }
 
