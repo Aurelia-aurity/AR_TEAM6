@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -9,20 +8,20 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public sealed class InstrumentHitDetector : MonoBehaviour
 {
-    private static readonly (string meshName, string padId, float outwardSign)[] JangguPads =
+    private static readonly (string meshName, string padId)[] JangguPads =
     {
-        ("Head_A_Inner", "janggu_head_a_inner", 1f),
-        ("Head_A_Outer", "janggu_head_a_outer", 1f),
-        ("Head_B_Inner", "janggu_head_b_inner", -1f),
-        ("Head_B_Outer", "janggu_head_b_outer", -1f)
+        ("Head_A_Inner", "janggu_head_a_inner"),
+        ("Head_A_Outer", "janggu_head_a_outer"),
+        ("Head_B_Inner", "janggu_head_b_inner"),
+        ("Head_B_Outer", "janggu_head_b_outer")
     };
 
-    private static readonly (string meshName, string padId, float outwardSign)[] BukPads =
+    private static readonly (string meshName, string padId)[] BukPads =
     {
-        ("Head_A_Inner", "buk_head_a_inner", 1f),
-        ("Head_A_Outer", "buk_head_a_outer", 1f),
-        ("Head_B_Inner", "buk_head_b_inner", -1f),
-        ("Head_B_Outer", "buk_head_b_outer", -1f)
+        ("Head_A_Inner", "buk_head_a_inner"),
+        ("Head_A_Outer", "buk_head_a_outer"),
+        ("Head_B_Inner", "buk_head_b_inner"),
+        ("Head_B_Outer", "buk_head_b_outer")
     };
 
     [SerializeField] private Transform jangguRoot;
@@ -48,7 +47,7 @@ public sealed class InstrumentHitDetector : MonoBehaviour
 
     private HitDetectionCore core;
     private ScreenSpaceHitDetector screenSpaceDetector;
-    private readonly List<GameObject> spawnedSurfaces = new List<GameObject>();
+    private DrumStrikeSurfaces surfaces;
 
     public int ActivePadCount { get; private set; }
     public bool IsUsing2DImpulseTrigger => screenSpaceDetector != null;
@@ -114,7 +113,8 @@ public sealed class InstrumentHitDetector : MonoBehaviour
         screenSpaceDetector = null;
         core?.Dispose();
         core = null;
-        DestroySpawnedSurfaces();
+        surfaces?.Dispose();
+        surfaces = null;
         ActivePadCount = 0;
     }
 
@@ -127,11 +127,12 @@ public sealed class InstrumentHitDetector : MonoBehaviour
 
         screenSpaceDetector?.ClearZones();
         core?.ClearPads();
-        DestroySpawnedSurfaces();
+        surfaces?.Dispose();
+        surfaces = null;
         ActivePadCount = 0;
 
         Transform root;
-        (string meshName, string padId, float outwardSign)[] specs;
+        (string meshName, string padId)[] specs;
         switch (instrument)
         {
             case InstrumentType.Janggu:
@@ -151,85 +152,40 @@ public sealed class InstrumentHitDetector : MonoBehaviour
             return;
         }
 
+        if (core != null)
+        {
+            string prefix = instrument == InstrumentType.Janggu ? "janggu" : "buk";
+            if (!DrumStrikeSurfaces.TryCreateWithOuterRegions(root,
+                new DrumHeadDefinition("Head_A_Inner", $"{prefix}_head_a_inner"),
+                new DrumHeadDefinition("Head_B_Inner", $"{prefix}_head_b_inner"),
+                new DrumHeadDefinition("Head_A_Outer", $"{prefix}_head_a_outer"),
+                new DrumHeadDefinition("Head_B_Outer", $"{prefix}_head_b_outer"), out surfaces))
+            {
+                Debug.LogWarning($"InstrumentHitDetector requires all four leather meshes under '{root.name}'.", this);
+                return;
+            }
+            foreach (InstrumentPad pad in surfaces.Pads) core.RegisterPad(pad);
+            ActivePadCount = surfaces.Pads.Count;
+            return;
+        }
+
+        // Preserve Main's default 2D impulse path; the shared surfaces serve its 3D fallback.
         MeshFilter[] meshes = root.GetComponentsInChildren<MeshFilter>(true);
-        for (int i = 0; i < specs.Length; i++)
+        foreach (var spec in specs)
         {
-            (string meshName, string padId, float outwardSign) = specs[i];
-            if (screenSpaceDetector != null)
+            MeshFilter head = Array.Find(meshes, mesh => mesh != null && mesh.name == spec.meshName);
+            if (head == null || head.sharedMesh == null)
             {
-                MeshFilter head = Array.Find(meshes, mesh => mesh != null && mesh.name == meshName);
-                if (head == null || head.sharedMesh == null)
-                {
-                    Debug.LogWarning($"InstrumentHitDetector could not find mesh '{meshName}' under '{root.name}'.", this);
-                    continue;
-                }
-
-                screenSpaceDetector.RegisterZone(new ScreenSpaceZone
-                {
-                    PadId = padId,
-                    MeshFilter = head,
-                    IsInner = meshName.EndsWith("Inner", StringComparison.Ordinal)
-                });
-                ActivePadCount++;
+                Debug.LogWarning($"InstrumentHitDetector could not find mesh '{spec.meshName}' under '{root.name}'.", this);
+                continue;
             }
-            else
+            screenSpaceDetector.RegisterZone(new ScreenSpaceZone
             {
-                InstrumentPad pad = CreatePad(root, meshes, meshName, padId, outwardSign);
-                if (pad != null)
-                {
-                    core.RegisterPad(pad);
-                    ActivePadCount++;
-                }
-            }
+                PadId = spec.padId,
+                MeshFilter = head,
+                IsInner = spec.meshName.EndsWith("Inner", StringComparison.Ordinal)
+            });
+            ActivePadCount++;
         }
-    }
-
-    private InstrumentPad CreatePad(
-        Transform instrumentRoot,
-        MeshFilter[] meshes,
-        string meshName,
-        string padId,
-        float outwardSign)
-    {
-        MeshFilter head = Array.Find(meshes, mesh => mesh != null && mesh.name == meshName);
-        if (head == null || head.sharedMesh == null)
-        {
-            Debug.LogWarning($"InstrumentHitDetector could not find mesh '{meshName}' under '{instrumentRoot.name}'.", this);
-            return null;
-        }
-
-        Bounds bounds = head.sharedMesh.bounds;
-        Transform meshTransform = head.transform;
-        var surfaceObject = new GameObject($"{padId} Strike Surface");
-        Transform strikeSurface = surfaceObject.transform;
-        Vector3 center = bounds.center;
-        center.x = outwardSign > 0f ? bounds.max.x : bounds.min.x;
-        Vector3 outward = meshTransform.TransformDirection(Vector3.right * outwardSign);
-        Vector3 up = meshTransform.TransformDirection(Vector3.up);
-        strikeSurface.SetPositionAndRotation(meshTransform.TransformPoint(center), Quaternion.LookRotation(outward, up));
-        strikeSurface.SetParent(instrumentRoot, true);
-        spawnedSurfaces.Add(surfaceObject);
-
-        float width = meshTransform.TransformVector(Vector3.forward * bounds.size.z).magnitude;
-        float height = meshTransform.TransformVector(Vector3.up * bounds.size.y).magnitude;
-        return new InstrumentPad
-        {
-            PadId = padId,
-            HitSurface = strikeSurface,
-            HitBox2D = new Rect(-width * 0.5f, -height * 0.5f, width, height)
-        };
-    }
-
-    private void DestroySpawnedSurfaces()
-    {
-        for (int i = 0; i < spawnedSurfaces.Count; i++)
-        {
-            if (spawnedSurfaces[i] != null)
-            {
-                Destroy(spawnedSurfaces[i]);
-            }
-        }
-
-        spawnedSurfaces.Clear();
     }
 }

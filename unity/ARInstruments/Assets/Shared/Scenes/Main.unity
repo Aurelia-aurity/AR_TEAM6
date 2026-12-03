@@ -300,16 +300,16 @@ MonoBehaviour:
   regions:
   - RegionId: buk_head_a_inner
     Target: {fileID: 20080138}
-    LocalNormal: {x: 1, y: 0, z: 0}
+    LocalNormal: {x: -1, y: 0, z: 0}
   - RegionId: buk_head_a_outer
     Target: {fileID: 20080137}
-    LocalNormal: {x: 1, y: 0, z: 0}
+    LocalNormal: {x: -1, y: 0, z: 0}
   - RegionId: buk_head_b_inner
     Target: {fileID: 20080136}
-    LocalNormal: {x: -1, y: 0, z: 0}
+    LocalNormal: {x: 1, y: 0, z: 0}
   - RegionId: buk_head_b_outer
     Target: {fileID: 20080135}
-    LocalNormal: {x: -1, y: 0, z: 0}
+    LocalNormal: {x: 1, y: 0, z: 0}
   durationSeconds: 0.15
   oscillations: 3
 --- !u!1 &219887817

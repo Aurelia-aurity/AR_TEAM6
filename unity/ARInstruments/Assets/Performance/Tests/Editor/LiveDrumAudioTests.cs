@@ -41,6 +41,14 @@ public sealed class LiveDrumAudioTests
                     AssertSingleVoiceForHit(audio, version, region, forces[i], pitches[i]);
             AssertSingleVoiceForHit(audio, version, "janggu_head_b_inner", .5f,
                 janggu.GetPitch(janggu.SecondarySampleOffset + 1));
+            // Live play now emits outer-region events through these existing sound mappings.
+            foreach (string region in new[] { "buk_head_a_outer", "buk_head_b_outer" })
+                AssertSingleVoiceForHit(audio, version, region, .5f,
+                    janggu.GetPitch(janggu.SecondarySampleOffset + 1) * .92f);
+            AssertSingleVoiceForHit(audio, version, "janggu_head_a_outer", .5f,
+                janggu.GetPitch(1) * 1.06f);
+            AssertSingleVoiceForHit(audio, version, "janggu_head_b_outer", .5f,
+                janggu.GetPitch(janggu.SecondarySampleOffset + 1) * 1.05f);
         }
         finally
         {
