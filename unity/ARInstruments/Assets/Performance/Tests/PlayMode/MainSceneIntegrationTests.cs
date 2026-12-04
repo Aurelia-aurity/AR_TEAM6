@@ -41,8 +41,8 @@ public sealed class MainSceneIntegrationTests
         Transform headAInner = FindChildByName(janggu.transform, "Head_A_Inner");
         Assert.That(headAInner, Is.Not.Null, "Janggu must contain Head_A_Inner.");
 
-        var hitDetector = UnityEngine.Object.FindFirstObjectByType<InstrumentHitDetector>();
-        var audioController = UnityEngine.Object.FindFirstObjectByType<InstrumentAudioController>();
+        var hitDetector = UnityEngine.Object.FindAnyObjectByType<InstrumentHitDetector>();
+        var audioController = UnityEngine.Object.FindAnyObjectByType<InstrumentAudioController>();
         Assert.That(hitDetector, Is.Not.Null);
         Assert.That(audioController, Is.Not.Null);
         Assert.That(hitDetector.ActivePadCount, Is.EqualTo(4));
@@ -93,7 +93,7 @@ public sealed class MainSceneIntegrationTests
         Assert.That(hits[0].InstrumentId, Is.EqualTo("janggu_head_a_inner"));
         Assert.That(hits[0].MalletId, Is.EqualTo(1));
         Assert.That(audioController.IsAnyVoicePlaying, Is.True, "Valid hit must start audio playback.");
-        Assert.That(UnityEngine.Object.FindFirstObjectByType<InstrumentOutputLimiter>(), Is.Not.Null,
+        Assert.That(UnityEngine.Object.FindAnyObjectByType<InstrumentOutputLimiter>(), Is.Not.Null,
             "Active AudioListener must have InstrumentOutputLimiter attached.");
         Assert.That(Vector3.Distance(headAInner.localPosition, restLocalPosition), Is.GreaterThan(0.0005f),
             "HitRegionVibration must displace the struck region.");
@@ -107,8 +107,8 @@ public sealed class MainSceneIntegrationTests
         yield return null;
         yield return null;
 
-        var hitDetector = UnityEngine.Object.FindFirstObjectByType<InstrumentHitDetector>();
-        var audioController = UnityEngine.Object.FindFirstObjectByType<InstrumentAudioController>();
+        var hitDetector = UnityEngine.Object.FindAnyObjectByType<InstrumentHitDetector>();
+        var audioController = UnityEngine.Object.FindAnyObjectByType<InstrumentAudioController>();
         Transform instrumentsRoot = GameObject.Find("Instruments").transform;
         GameObject janggu = instrumentsRoot.Find("Janggu").gameObject;
         GameObject buk = instrumentsRoot.Find("Buk").gameObject;
@@ -183,7 +183,7 @@ public sealed class MainSceneIntegrationTests
         Assert.That(hits.Exists(h => h.InstrumentId == "janggu_head_b_inner" && h.MalletId == 0), Is.True);
 
         int playingSources = 0;
-        foreach (AudioSource src in UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None))
+        foreach (AudioSource src in UnityEngine.Object.FindObjectsByType<AudioSource>())
         {
             if (src.isPlaying)
             {
@@ -239,7 +239,7 @@ public sealed class MainSceneIntegrationTests
         yield return EditorSceneManager.LoadSceneAsyncInPlayMode(
             MainScenePath, new LoadSceneParameters(LoadSceneMode.Single));
         yield return null;
-        var detector = UnityEngine.Object.FindFirstObjectByType<InstrumentHitDetector>();
+        var detector = UnityEngine.Object.FindAnyObjectByType<InstrumentHitDetector>();
         detector.enabled = false;
         var configuration = new UnityEditor.SerializedObject(detector);
         configuration.FindProperty("use2DImpulseTrigger").boolValue = false;

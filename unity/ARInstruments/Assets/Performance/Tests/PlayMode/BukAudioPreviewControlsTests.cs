@@ -108,9 +108,10 @@ public sealed class BukAudioPreviewControlsTests
         yield return Load();
         var player = Find<InstrumentSamplePlayer>("Buk Audio Preview");
         Assert.That(player.GetComponent<InstrumentOutputLimiter>().enabled, Is.True);
+        float[] expectedGains = { 1.83f, 1.85f, 1.80f };
         for (int sample = 0; sample < 3; sample++)
         {
-            Assert.That(player.GetGain(sample), Is.EqualTo(3.9f));
+            Assert.That(player.GetGain(sample), Is.EqualTo(expectedGains[sample]));
             player.Stop();
             player.PlaySample(sample);
             yield return AssertOutputBounded("single " + sample, 0.4f);

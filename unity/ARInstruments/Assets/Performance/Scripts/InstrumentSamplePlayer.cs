@@ -5,8 +5,6 @@ using static InstrumentSoundProfile;
 
 public class InstrumentSamplePlayer : MonoBehaviour
 {
-    private const int InitialVoicesPerSource = 8;
-
     [SerializeField] private InstrumentSoundProfile profile;
     [SerializeField] private AudioSource primarySource;
     [SerializeField] private AudioSource secondarySource;
@@ -19,8 +17,7 @@ public class InstrumentSamplePlayer : MonoBehaviour
     public InstrumentSoundProfile SavedProfile => profile;
     public InstrumentSoundProfile Profile => sessionProfile != null ? sessionProfile : profile;
 
-    private readonly List<AudioSource> primaryVoices = new List<AudioSource>(InitialVoicesPerSource);
-    private readonly List<AudioSource> secondaryVoices = new List<AudioSource>(InitialVoicesPerSource);
+    private InstrumentVoiceBank voices;
 
     private readonly List<InstrumentOutputLimiter> previewLimiters = new();
     private Coroutine pendingLimiterAcquisition;
@@ -32,9 +29,10 @@ public class InstrumentSamplePlayer : MonoBehaviour
             sessionProfile = Instantiate(profile);
         }
 
-        PrewarmVoices(primarySource, primaryVoices);
-        PrewarmVoices(secondarySource, secondaryVoices);
+        voices = new InstrumentVoiceBank(transform, primarySource, secondarySource);
     }
+
+    private void Update() => voices?.Tick();
 
     protected virtual void OnEnable()
     {
@@ -47,7 +45,7 @@ public class InstrumentSamplePlayer : MonoBehaviour
     private bool AcquireLimiters()
     {
         bool allAvailable = true;
-        foreach (var listener in FindObjectsByType<AudioListener>(FindObjectsSortMode.None))
+        foreach (var listener in FindObjectsByType<AudioListener>())
         {
             if (!listener.isActiveAndEnabled)
             {
@@ -163,23 +161,23 @@ public class InstrumentSamplePlayer : MonoBehaviour
 
     public void PlayReference(int strength)
     {
-        Play(primarySource, primaryVoices, Profile?.GetReference(strength), 1f, 1f);
+        Play(primarySource, Profile?.GetReference(strength), 1f, 1f);
     }
 
     public void PlaySample(int sample)
     {
         AudioClip clip = Profile?.GetSample(sample);
-        Play(primarySource, primaryVoices, clip, GetGain(sample), GetPitch(sample));
+        Play(primarySource, clip, GetGain(sample), GetPitch(sample));
     }
 
     public void PlayPair(int selection)
     {
-        if (Profile == null) return;
+        if (!isActiveAndEnabled || pendingLimiterAcquisition != null || Profile == null || !voices.CanPlay(2)) return;
         int primaryStrength = selection / StrengthCount;
         int secondaryStrength = selection % StrengthCount;
         int secondarySample = Profile.SecondarySampleOffset + secondaryStrength;
-        Play(primarySource, primaryVoices, Profile?.GetSample(primaryStrength), GetGain(primaryStrength), GetPitch(primaryStrength));
-        Play(secondarySource, secondaryVoices, Profile?.GetSample(secondarySample), GetGain(secondarySample), GetPitch(secondarySample));
+        Play(primarySource, Profile?.GetSample(primaryStrength), GetGain(primaryStrength), GetPitch(primaryStrength));
+        Play(secondarySource, Profile?.GetSample(secondarySample), GetGain(secondarySample), GetPitch(secondarySample));
     }
 
     public bool SaveTuning()
@@ -201,66 +199,10 @@ public class InstrumentSamplePlayer : MonoBehaviour
         finally { KeepSessionTuning = previous; }
     }
 
-    public void Stop()
+    public void Stop() => voices?.Stop();
+
+    private void Play(AudioSource template, AudioClip clip, float gain, float pitch)
     {
-        foreach (var voice in primaryVoices)
-        {
-            voice.Stop();
-        }
-
-        foreach (var voice in secondaryVoices)
-        {
-            voice.Stop();
-        }
-    }
-
-    private void PrewarmVoices(AudioSource template, List<AudioSource> voices)
-    {
-        if (template == null)
-        {
-            return;
-        }
-
-        for (int index = 0; index < InitialVoicesPerSource; index++)
-        {
-            AddVoice(template, voices);
-        }
-    }
-
-    private void Play(AudioSource template, List<AudioSource> voices, AudioClip clip, float gain, float pitch)
-    {
-        if (!isActiveAndEnabled || pendingLimiterAcquisition != null || template == null || clip == null || gain <= 0f)
-        {
-            return;
-        }
-
-        foreach (var voice in voices)
-        {
-            if (!voice.isPlaying)
-            {
-                PlayVoice(voice, clip, gain, pitch);
-                return;
-            }
-        }
-
-        // 준비한 소스가 모두 재생 중이면 새 소스를 추가해 이전 타격을 보존한다.
-        PlayVoice(AddVoice(template, voices), clip, gain, pitch);
-    }
-
-    private AudioSource AddVoice(AudioSource template, List<AudioSource> voices)
-    {
-        var voice = Instantiate(template, transform);
-        voice.name = $"{template.name} Voice {voices.Count + 1}";
-        voice.playOnAwake = false;
-        voice.clip = null;
-        voices.Add(voice);
-        return voice;
-    }
-
-    private static void PlayVoice(AudioSource voice, AudioClip clip, float gain, float pitch)
-    {
-        voice.volume = PlaybackGain;
-        voice.pitch = pitch;
-        voice.PlayOneShot(clip, gain);
+        if (isActiveAndEnabled && pendingLimiterAcquisition == null) voices.Play(template, clip, gain, pitch);
     }
 }

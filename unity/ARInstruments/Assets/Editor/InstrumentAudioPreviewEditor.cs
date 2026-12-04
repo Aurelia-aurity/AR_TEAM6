@@ -362,7 +362,8 @@ internal sealed class InstrumentSoundProfileEditor : Editor
             }
         }
 
-        new InstrumentPeakLimiter().Process(mixedSamples, first.channels, first.frequency);
+        if (InstrumentSoundProfile.OutputLimiterEnabled)
+            new InstrumentPeakLimiter().Process(mixedSamples, first.channels, first.frequency);
 
         previewAssetPath = $"Assets/Editor/InstrumentPreview-{Guid.NewGuid():N}.wav";
         try

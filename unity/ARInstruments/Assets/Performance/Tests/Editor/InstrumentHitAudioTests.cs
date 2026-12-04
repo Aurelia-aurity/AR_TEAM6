@@ -4,10 +4,13 @@ using NUnit.Framework;
 public sealed class InstrumentHitAudioTests
 {
     [TestCase(1f, 10)]
-    [TestCase(0.66f, 10)]
-    [TestCase(0.65f, 11)]
-    [TestCase(0.33f, 11)]
-    [TestCase(0.32f, 12)]
+    [TestCase(0.5f, 10)]
+    [TestCase(0.32f, 10)]
+    [TestCase(0.30f, 10)]
+    [TestCase(0.2999f, 11)]
+    [TestCase(0.18f, 11)]
+    [TestCase(0.1799f, 12)]
+    [TestCase(0.15f, 12)]
     [TestCase(0f, 12)]
     public void ValidHit_SelectsConfiguredSampleWithoutPreview(float force, int expectedSample)
     {
@@ -43,7 +46,7 @@ public sealed class InstrumentHitAudioTests
                 ContextVersion = GameEventBus.ContextVersion - 1, InstrumentId = "buk_b", HitForce = 1f
             });
             Assert.That(played, Is.Empty);
-            Assert.That(audio.GetLabel(new HitEvent { InstrumentId = "buk_b", HitForce = 0.5f }), Is.EqualTo("Buk medium"));
+            Assert.That(audio.GetLabel(new HitEvent { InstrumentId = "buk_b", HitForce = 0.24f }), Is.EqualTo("Buk medium"));
             Assert.That(played, Is.Empty, "Reading a label must not trigger sound.");
         }
         GameEventBus.OnValidHit?.Invoke(new HitEvent

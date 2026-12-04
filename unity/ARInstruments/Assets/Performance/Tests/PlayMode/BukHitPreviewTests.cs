@@ -40,7 +40,7 @@ public sealed class BukHitPreviewTests
                     {
                         PadId = region, HitSurface = surface, HitBox2D = new Rect(-0.1f, -0.1f, 0.2f, 0.2f)
                     });
-                    float depth = strength == 0 ? 0.4f : strength == 1 ? 0.15f : 0.05f;
+                    float depth = strength == 0 ? 0.4f : strength == 1 ? 0.10f : 0.05f;
                     core.ProcessMalletState(Sample(point + outward * depth, 0, 0));
                     core.ProcessMalletState(Sample(point - outward * 0.05f, 33, 0));
                     Assert.That(Playing(audio), Is.EqualTo(1), region);
@@ -65,7 +65,7 @@ public sealed class BukHitPreviewTests
         Vector3 centerB = b.transform.TransformPoint(b.sharedMesh.bounds.center);
         Vector3 outward = (centerA - centerB).normalized;
         audio.SetPitch(1, 0.85f);
-        GameEventBus.OnMalletsTracked?.Invoke(Sample(centerA + outward * 0.15f, 0, 0), Sample(centerB - outward * 0.15f, 0, 1));
+        GameEventBus.OnMalletsTracked?.Invoke(Sample(centerA + outward * 0.10f, 0, 0), Sample(centerB - outward * 0.10f, 0, 1));
         GameEventBus.OnMalletsTracked?.Invoke(Sample(centerA - outward * 0.05f, 33, 0), Sample(centerB + outward * 0.05f, 33, 1));
         Assert.That(Playing(audio), Is.EqualTo(2));
         foreach (AudioSource source in audio.GetComponentsInChildren<AudioSource>())

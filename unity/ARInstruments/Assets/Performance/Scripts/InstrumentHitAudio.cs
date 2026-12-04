@@ -4,6 +4,10 @@ using System.Collections.Generic;
 /// <summary>Maps one region to strong, medium and weak samples in an instrument's player.</summary>
 public readonly struct InstrumentSoundBinding
 {
+    // Camera-derived forces tend to occupy the lower part of the normalized range.
+    public const float StrongForceThreshold = 0.30f;
+    public const float MediumForceThreshold = 0.18f;
+
     public readonly string RegionId;
     public readonly string SoundName;
     private readonly int strongSample;
@@ -19,7 +23,7 @@ public readonly struct InstrumentSoundBinding
         this.weakSample = weakSample;
     }
 
-    public static int GetStrengthIndex(float force) => force >= 0.66f ? 0 : force >= 0.33f ? 1 : 2;
+    public static int GetStrengthIndex(float force) => force >= StrongForceThreshold ? 0 : force >= MediumForceThreshold ? 1 : 2;
     public int GetSample(float force) => GetStrengthIndex(force) == 0 ? strongSample
         : GetStrengthIndex(force) == 1 ? mediumSample : weakSample;
     public string GetLabel(float force) => $"{SoundName} {(GetStrengthIndex(force) == 0 ? "strong" : GetStrengthIndex(force) == 1 ? "medium" : "weak")}";
