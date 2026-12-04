@@ -86,7 +86,9 @@ public sealed class InstrumentVoiceBankTests
     [UnityTest]
     public IEnumerator BurstIsBounded_StopAndReuseStartWithACleanEnvelope()
     {
-        for (int i = 0; i < 100; i++) bank.Play(i % 2 == 0 ? primary : secondary, clip, 1f, 1f);
+        for (int i = 0; i < 100; i++)
+            Assert.That(bank.Play(i % 2 == 0 ? primary : secondary, clip, 1f, 1f), Is.True,
+                "Even a saturated bank must accept the newest hit.");
         Assert.That(root.GetComponentsInChildren<InstrumentVoiceEnvelope>(), Has.Length.EqualTo(InstrumentVoiceBank.Capacity));
         Assert.That(Playing().Length, Is.LessThanOrEqualTo(InstrumentVoiceBank.Capacity));
         Assert.That(Playing().Count(source => !source.GetComponent<InstrumentVoiceEnvelope>().IsFading),
@@ -98,6 +100,34 @@ public sealed class InstrumentVoiceBankTests
         Assert.That(fresh.pitch, Is.EqualTo(0.9f));
         Assert.That(fresh.panStereo, Is.EqualTo(0.25f));
         Assert.That(fresh.GetComponent<InstrumentVoiceEnvelope>().IsFading, Is.False);
+        yield return null;
+    }
+
+    [UnityTest]
+    public IEnumerator FullBank_RecyclesOldestVoicesForBothNewHeads()
+    {
+        var oldestFirst = new System.Collections.Generic.List<AudioSource>();
+        for (int i = 0; i < InstrumentVoiceBank.Capacity; i++)
+        {
+            var previous = Playing();
+            Assert.That(bank.Play(primary, clip, 1f, 0.5f + i * 0.05f), Is.True);
+            oldestFirst.Add(Playing().Except(previous).Single());
+        }
+
+        Assert.That(Playing(), Has.Length.EqualTo(InstrumentVoiceBank.Capacity));
+        Assert.That(bank.CanPlay(2), Is.True, "A pair can reuse two occupied slots instead of being rejected.");
+        Assert.That(bank.CanPlay(InstrumentVoiceBank.Capacity + 1), Is.False);
+        Assert.That(bank.Play(primary, clip, 1f, 1.3f), Is.True);
+        Assert.That(oldestFirst[0].pitch, Is.EqualTo(1.3f), "The first replacement must reuse the oldest slot.");
+        Assert.That(oldestFirst[0].GetComponent<InstrumentVoiceEnvelope>().IsFading, Is.False);
+        Assert.That(bank.Play(secondary, clip, 1f, 1.4f), Is.True);
+        Assert.That(oldestFirst[1].pitch, Is.EqualTo(1.4f), "The second head must evict the next oldest, not the new first head.");
+        Assert.That(oldestFirst[0].pitch, Is.EqualTo(1.3f));
+        Assert.That(oldestFirst[0].GetComponent<InstrumentVoiceEnvelope>().IsFading, Is.False);
+        Assert.That(oldestFirst[1].GetComponent<InstrumentVoiceEnvelope>().IsFading, Is.False);
+        Assert.That(oldestFirst[1].panStereo, Is.EqualTo(0.25f));
+        Assert.That(Playing(), Has.Length.EqualTo(InstrumentVoiceBank.Capacity));
+        Assert.That(root.GetComponentsInChildren<InstrumentVoiceEnvelope>(), Has.Length.EqualTo(InstrumentVoiceBank.Capacity));
         yield return null;
     }
 

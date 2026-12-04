@@ -58,10 +58,11 @@ public sealed class InstrumentVoiceBank
     public bool CanPlay(int count)
     {
         Tick();
-        int free = 0;
+        if (count <= 0) return false;
+        int reusable = 0;
         foreach (Voice voice in voices)
-            if (voice != null && voice.Source != null && !voice.Source.isPlaying) free++;
-        return free >= count;
+            if (voice != null && voice.Source != null) reusable++;
+        return reusable >= count;
     }
 
     public bool Play(AudioSource template, AudioClip clip, float gain, float pitch)
@@ -70,14 +71,25 @@ public sealed class InstrumentVoiceBank
             || !float.IsFinite(pitch) || pitch <= 0f) return false;
         Tick();
         Voice available = null;
+        Voice oldestPlaying = null;
         foreach (Voice voice in voices)
-            if (voice != null && voice.Source != null && !voice.Source.isPlaying)
+        {
+            if (voice == null || voice.Source == null) continue;
+            if (!voice.Source.isPlaying)
             {
                 available = voice;
                 if (voice.Template == template) break;
             }
-        // At pathological event rates, keep the in-flight fades rather than cut a waveform or grow the pool.
-        if (available == null) return false;
+            else if (oldestPlaying == null || voice.Sequence < oldestPlaying.Sequence)
+                oldestPlaying = voice;
+        }
+        if (available == null)
+        {
+            if (oldestPlaying == null) return false;
+            // No fade reserve remains: recycle the oldest voice immediately so the newest hit is not dropped or delayed.
+            available = oldestPlaying;
+            Stop(available);
+        }
 
         double now = AudioSettings.dspTime;
         int active = 0;
