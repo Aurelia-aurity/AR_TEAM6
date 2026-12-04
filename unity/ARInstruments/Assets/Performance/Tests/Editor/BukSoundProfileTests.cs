@@ -13,6 +13,7 @@ public sealed class BukSoundProfileTests
         Assert.That(profile, Is.Not.Null);
         Assert.That(profile.NumberOfSamples, Is.EqualTo(3));
         Assert.That(profile.SecondarySampleOffset, Is.Zero);
+        float[] expectedGains = { 1.83f, 1.85f, 1.80f };
         for (int sample = 0; sample < 3; sample++)
         {
             AudioClip clip = profile.GetSample(sample);
@@ -20,9 +21,34 @@ public sealed class BukSoundProfileTests
             clip.LoadAudioData();
             var data = new float[clip.samples * clip.channels];
             Assert.That(clip.GetData(data, 0), Is.True);
-            Assert.That(profile.GetGain(sample), Is.EqualTo(1.37f));
+            Assert.That(profile.GetGain(sample), Is.EqualTo(expectedGains[sample]));
             Assert.That(profile.GetPitch(sample), Is.EqualTo(1f));
         }
+    }
+
+    // Reference: 2efc509, original Buk WAVs, gain 3.9, output 0.35, ceiling 0.95, release 50ms.
+    [TestCase(0, 0.44146159383220795)]
+    [TestCase(1, 0.4185954034534779)]
+    [TestCase(2, 0.27179879215040836)]
+    public void DefaultSingle_First100msIsLouderThanBaselineWithoutOverloadingTheLimiter(int sample, double baselineRms)
+    {
+        var profile = AssetDatabase.LoadAssetAtPath<BukSoundProfile>("Assets/Performance/Audio/BukSoundProfile.asset");
+        AudioClip clip = profile.GetSample(sample);
+        clip.LoadAudioData();
+        var samples = new float[clip.samples * clip.channels];
+        Assert.That(clip.GetData(samples, 0), Is.True);
+        // Keep the comparison output multiplier fixed; scene output controls are not part of this tuning.
+        for (int i = 0; i < samples.Length; i++) samples[i] *= profile.GetGain(sample) * 0.95f;
+        Assert.That(samples.Max(Mathf.Abs), Is.LessThan(InstrumentPeakLimiter.Ceiling));
+        new InstrumentPeakLimiter().Process(samples, clip.channels, clip.frequency);
+        int count = clip.frequency / 10 * clip.channels;
+        Assert.That(samples.Length, Is.GreaterThanOrEqualTo(count));
+        double energy = 0;
+        for (int i = 0; i < count; i++) energy += (double)samples[i] * samples[i];
+        double rms = System.Math.Sqrt(energy / count);
+        double differenceDb = 20 * System.Math.Log10(rms / baselineRms);
+        Assert.That(differenceDb, Is.GreaterThanOrEqualTo(0.9), "Each default Buk single should be about 1dB louder than the reference.");
+        TestContext.Out.WriteLine($"Buk {sample}: first 100ms RMS={rms:F6}, vs baseline={differenceDb:F3}dB");
     }
 
     [Test]
