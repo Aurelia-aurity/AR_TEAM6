@@ -12,6 +12,9 @@ public sealed class ScreenControlBar : MonoBehaviour
     public ScreenControlState State { get; } = new ScreenControlState();
     private static readonly string[] Instruments = { "장구", "북", "징", "꽹과리" };
     private RectTransform root;
+    private RectTransform hitPanel;
+    private Text hitLabel;
+    private static readonly string[] StrengthLabels = { "강", "중", "약" };
     private GameObject menu;
     private GameObject developmentNotice;
     private Text developmentNoticeLabel;
@@ -53,6 +56,9 @@ public sealed class ScreenControlBar : MonoBehaviour
     private void OnEnable()
     {
         State.Changed += Refresh;
+        GameEventBus.OnHitSoundPlayed += ShowHit;
+        GameEventBus.OnInstrumentSelected += ClearHitOnSelection;
+        GameEventBus.OnSessionRunningChanged += ClearHitOnStop;
         if (root != null) root.gameObject.SetActive(true);
         Refresh();
     }
@@ -61,6 +67,10 @@ public sealed class ScreenControlBar : MonoBehaviour
     {
         State.CancelPending("화면이 닫혀 요청 대기를 종료했습니다.");
         State.Changed -= Refresh;
+        GameEventBus.OnHitSoundPlayed -= ShowHit;
+        GameEventBus.OnInstrumentSelected -= ClearHitOnSelection;
+        GameEventBus.OnSessionRunningChanged -= ClearHitOnStop;
+        hitPanel.gameObject.SetActive(false);
         if (menu != null) menu.SetActive(false);
         if (developmentNotice != null) developmentNotice.SetActive(false);
         if (root != null) root.gameObject.SetActive(false);
@@ -125,6 +135,17 @@ public sealed class ScreenControlBar : MonoBehaviour
         canvasRect.gameObject.AddComponent<GraphicRaycaster>();
         root = Rect("SafeArea", canvasRect);
         Stretch(root);
+        hitPanel = Rect("LastHit", root);
+        hitPanel.anchorMin = hitPanel.anchorMax = hitPanel.pivot = Vector2.up;
+        hitPanel.anchoredPosition = new Vector2(16, -16);
+        hitPanel.sizeDelta = new Vector2(144, 48);
+        Image hitBackground = hitPanel.gameObject.AddComponent<Image>();
+        hitBackground.color = new Color32(18, 27, 39, 228);
+        hitBackground.raycastTarget = false;
+        RectTransform hitText = Rect("Label", hitPanel);
+        Stretch(hitText);
+        hitLabel = Label(hitText, "", 24);
+        hitPanel.gameObject.SetActive(false);
 
         RectTransform bar = Rect("BottomBar", root);
         bar.anchorMin = Vector2.zero;
@@ -186,6 +207,30 @@ public sealed class ScreenControlBar : MonoBehaviour
         {
             ownedEventSystem = new GameObject("ScreenControlsEventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
         }
+    }
+
+    private void ShowHit(string region, int strength)
+    {
+        string syllable = region switch
+        {
+            "janggu_head_a_inner" => "덕",
+            "janggu_head_a_outer" => "더",
+            "janggu_head_b_inner" => "쿵",
+            "janggu_head_b_outer" => "구",
+            "buk_head_a_inner" or "buk_head_b_inner" => "둥",
+            "buk_head_a_outer" or "buk_head_b_outer" => "두",
+            _ => null
+        };
+        if (syllable == null || strength < 0 || strength >= StrengthLabels.Length) return;
+        hitLabel.text = $"{syllable} · {StrengthLabels[strength]}";
+        hitPanel.gameObject.SetActive(true);
+    }
+
+    private void ClearHitOnSelection(InstrumentType _) => hitPanel.gameObject.SetActive(false);
+
+    private void ClearHitOnStop(bool running)
+    {
+        if (!running) hitPanel.gameObject.SetActive(false);
     }
 
     private void BuildDevelopmentNotice()
