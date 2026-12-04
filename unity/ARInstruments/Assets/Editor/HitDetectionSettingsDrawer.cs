@@ -54,11 +54,11 @@ internal sealed class HitDetectionSettingsDrawer : PropertyDrawer
         Field("maxTrackingGapMs", "연속 추적 간격 (ms)", "샘플 간격이 이 값을 넘으면 아래 복구 조건으로 판정합니다.");
         Field("limitTrackingRecoveryWindow", "복구 시간 제한", "끄면 추적 복구 시간에 제한을 두지 않습니다.");
         var timeLimit = settings.FindPropertyRelative("limitTrackingRecoveryWindow");
-        if (timeLimit.hasMultipleDifferentValues || timeLimit.boolValue)
+        using (new EditorGUI.DisabledScope(!timeLimit.hasMultipleDifferentValues && !timeLimit.boolValue))
             Field("trackingRecoveryWindowMs", "복구 허용 시간 (ms)", "마지막 유효 샘플 이후 이 시간 안에서만 복구합니다. 0이면 복구를 끕니다.");
         Field("limitRecoveryDistance", "복구 거리 제한", "끄면 복구 시 이동 거리에 제한을 두지 않습니다.");
         var distanceLimit = settings.FindPropertyRelative("limitRecoveryDistance");
-        if (distanceLimit.hasMultipleDifferentValues || distanceLimit.boolValue)
+        using (new EditorGUI.DisabledScope(!distanceLimit.hasMultipleDifferentValues && !distanceLimit.boolValue))
             Field("maxRecoveryDistance", "복구 허용 거리 (cm)", "추적이 끊긴 동안 허용할 이동 거리입니다. 1 Unity 단위 = 1m 기준입니다.", 100f);
         Field("maxRecoverySpeed", "복구 최대 속도 (m/s)", "복구한 경로의 속도가 너무 빠르면 잘못된 추적으로 보고 건너뜁니다.");
         endY = y;

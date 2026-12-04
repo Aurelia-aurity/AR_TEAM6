@@ -95,3 +95,5 @@ Main과 JangguPlacementLive의 DrumPerformance → Instrument Audio Controller �
 AudioListener와 실제 InstrumentOutputLimiter는 Main Camera에 둔다. 설정은 프리팹 인스턴스 Override로 씬에 저장되며 Play 중 수정은 다음 프레임부터 반영된다. 최종 Listener 믹스 전체에 적용하므로 같은 Listener의 다른 소리에도 영향을 준다. 복원 시간이 길면 피크 이후 음량이 천천히 돌아온다. Play 중 수정은 종료하면 되돌아가므로 영구 저장은 Play 종료 후 수행한다.
 
 여러 DrumPerformance를 Additive 씬에서 함께 활성화하면 가장 최근에 활성화된 컨트롤러의 출력 설정을 사용한다. 해당 컨트롤러를 끄면 이전 컨트롤러 설정으로 복원되며, 마지막 컨트롤러가 해제되면 기존 프리뷰용 기본 출력 설정으로 돌아간다.
+
+리미터 사용을 끄면 출력 상한과 복원 시간 입력칸은 비활성화된다. 기존 수치는 유지되며 리미터를 다시 켜면 적용된다. 출력 배율은 리미터 사용 여부와 관계없이 적용되므로 계속 조절할 수 있다.

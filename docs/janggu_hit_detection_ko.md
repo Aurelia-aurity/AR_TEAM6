@@ -27,7 +27,7 @@
 
 씬별 조정은 JangguPlacementLive의 DrumPerformance 오브젝트에 있는 LiveDrumPerformance 컴포넌트에서 Hit Settings를 펼쳐 수행한다. 장구·북 타격 프리뷰도 각 프리뷰 컴포넌트에 같은 항목이 있다. 공용 프로필 에셋을 사용하지 않으며 씬을 저장해야 수정값이 유지된다. Live와 프리뷰에서는 Play 중 수정도 즉시 반영되지만, Play 중 변경은 종료 후 Unity의 일반 규칙에 따라 되돌아간다. Limit Tracking Recovery Window와 Limit Recovery Distance를 켜면 각각 시간·거리 제한을 적용한다. DrumPerformance에는 LiveDrumPerformance와 InstrumentAudioController를 함께 두며, CameraDisplay는 카메라 표시와 배치를 담당한다.
 
-인스펙터의 타격 판정 설정은 타격 감도, 연타·중복 타격 방지, 추적 끊김·복구로 나뉜다. 항목 위에 마우스를 올리면 조정 설명을 볼 수 있다. 거리는 보기 쉽게 cm로 표시하며 내부 저장값은 기존 Unity 단위를 유지한다(1 Unity 단위 = 1m 기준, 기본 재타격 거리 0.005 → 0.5cm). 복구 시간·거리 입력칸은 해당 제한을 켰을 때만 표시한다.
+인스펙터의 타격 판정 설정은 타격 감도, 연타·중복 타격 방지, 추적 끊김·복구로 나뉜다. 항목 위에 마우스를 올리면 조정 설명을 볼 수 있다. 거리는 보기 쉽게 cm로 표시하며 내부 저장값은 기존 Unity 단위를 유지한다(1 Unity 단위 = 1m 기준, 기본 재타격 거리 0.005 → 0.5cm). 복구 시간·거리 입력칸은 항상 표시하되 해당 제한을 껐을 때는 비활성화한다. 저장된 수치는 유지되며 제한을 다시 켜면 사용한다. 복구 최대 속도는 시간·거리 제한과 독립적으로 사용하므로 활성 상태를 유지한다.
 
 DrumPerformance는 Assets/Performance/Prefabs/DrumPerformance.prefab을 공통으로 사용한다. Live 씬은 프리팹 기본 구성을 사용하며, 씬별 타격 설정 변경은 인스턴스 Override로 저장한다. Apply하면 프리팹 기본값이 바뀌므로 공통 변경에만 사용한다. Main 씬은 LiveDrumPerformance를 비활성화하고 같은 오브젝트에 기존 InstrumentHitDetector를 추가해 2D 판정을 유지한다. Main의 기존 오디오 소스와 북 전용 음원 프로필 연결을 보존한다. MainSceneBuilder도 같은 프리팹을 사용한다.
 
