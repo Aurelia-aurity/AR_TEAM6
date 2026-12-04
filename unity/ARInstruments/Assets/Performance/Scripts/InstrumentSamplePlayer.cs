@@ -190,6 +190,9 @@ public class InstrumentSamplePlayer : MonoBehaviour
         Play(primarySource, clip, GetGain(sample), GetPitch(sample));
     }
 
+    public void PlayInnerSample(int sample) => PlayRegionSample(sample, false);
+    public void PlayOuterSample(int sample) => PlayRegionSample(sample, true);
+
     public void PlayRegionSample(int sample, bool outer)
     {
         if (Profile == null) return;
