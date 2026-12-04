@@ -44,6 +44,22 @@ public sealed class BukSoundProfileTests
                 Assert.That(profile.GetRegionGain(sample, true), Is.EqualTo(.72f).Within(.0001f));
                 Assert.That(profile.GetPlaybackPitch(sample), Is.EqualTo(1.1f).Within(.0001f));
             }
+            profile.SetOuterPitchMultiplier(0, .9f);
+            if (janggu) profile.SetOuterPitchMultiplier(3, 1.15f);
+            for (int sample = 0; sample < profile.NumberOfSamples; sample++)
+            {
+                float expected = janggu && sample >= 3 ? 1.15f : .9f;
+                Assert.That(profile.GetOuterPitchMultiplier(sample), Is.EqualTo(expected).Within(.0001f));
+                Assert.That(profile.GetPlaybackPitch(sample, true), Is.EqualTo(1.1f * expected).Within(.0001f));
+                Assert.That(profile.GetPlaybackPitch(sample, false), Is.EqualTo(1.1f).Within(.0001f));
+            }
+            profile.SetOuterPitchMultiplier(0, 99f);
+            profile.SetOuterPitchMultiplier(0, float.NaN);
+            Assert.That(profile.GetOuterPitchMultiplier(0), Is.EqualTo(1.2f));
+            profile.SetPitch(0, 1.5f);
+            Assert.That(profile.GetPlaybackPitch(0, true), Is.EqualTo(1.5f));
+            profile.SetOuterPitchMultiplier(0, -1f);
+            Assert.That(profile.GetOuterPitchMultiplier(0), Is.EqualTo(.8f));
             profile.SetOuterVolume(2f);
             Assert.That(profile.OuterVolume, Is.EqualTo(1f));
             profile.SetOuterVolume(float.NaN);

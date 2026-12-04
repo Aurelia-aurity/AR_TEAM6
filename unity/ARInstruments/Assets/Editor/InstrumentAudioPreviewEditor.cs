@@ -34,6 +34,14 @@ internal sealed class InstrumentSoundProfileEditor : Editor
         var profile = (InstrumentSoundProfile)target;
         EditorGUILayout.Slider(serializedObject.FindProperty("outerVolume"), 0f, 1f,
             new GUIContent("Outer 음량 배수", "Inner 대비 Outer의 음량입니다. A/B 양면에 공통 적용됩니다."));
+        var outerPitches = serializedObject.FindProperty("outerPitchMultipliers");
+        Vector2 multipliers = outerPitches.vector2Value;
+        multipliers.x = EditorGUILayout.Slider(profile is JangguSoundProfile ? "덕(A) Outer 피치 배수" : "Outer 피치 배수",
+            multipliers.x, InstrumentSoundProfile.MinOuterPitchMultiplier, InstrumentSoundProfile.MaxOuterPitchMultiplier);
+        if (profile is JangguSoundProfile)
+            multipliers.y = EditorGUILayout.Slider("쿵(B) Outer 피치 배수", multipliers.y,
+                InstrumentSoundProfile.MinOuterPitchMultiplier, InstrumentSoundProfile.MaxOuterPitchMultiplier);
+        outerPitches.vector2Value = multipliers;
         if (profile is BukSoundProfile buk) { DrawBuk(buk); return; }
         var deong = serializedObject.FindProperty("deong");
         var deok = serializedObject.FindProperty("deok");
@@ -61,6 +69,10 @@ internal sealed class InstrumentSoundProfileEditor : Editor
         if (serializedObject.ApplyModifiedProperties() && Application.isPlaying && ScenePreview != null)
         {
             ScenePreview.SetOuterVolume(profile.OuterVolume);
+            ScenePreview.SetOuterPitchMultiplier(0, profile.GetOuterPitchMultiplier(0));
+            if (profile.SecondarySampleOffset > 0)
+                ScenePreview.SetOuterPitchMultiplier(profile.SecondarySampleOffset,
+                    profile.GetOuterPitchMultiplier(profile.SecondarySampleOffset));
             foreach (var controls in FindObjectsByType<JangguAudioPreviewControls>(FindObjectsSortMode.None))
             {
                 controls.RefreshFromInspector(ScenePreview as JangguAudioPreview);
@@ -73,7 +85,7 @@ internal sealed class InstrumentSoundProfileEditor : Editor
             bool isKung = sample >= Strengths.Length;
             int strength = sample % Strengths.Length;
             Play($"{(isKung ? "쿵" : "덕")} {Strengths[strength]} {(outerPreview ? "Outer" : "Inner")}",
-                GetClip(isKung ? kung : deok, strength), profile.GetRegionGain(sample, outerPreview), profile.GetPlaybackPitch(sample),
+                GetClip(isKung ? kung : deok, strength), profile.GetRegionGain(sample, outerPreview), profile.GetPlaybackPitch(sample, outerPreview),
                 () => ScenePreview?.PlayRegionSample(sample, outerPreview));
         }
 
@@ -157,13 +169,17 @@ internal sealed class InstrumentSoundProfileEditor : Editor
         if (serializedObject.ApplyModifiedProperties() && ScenePreview != null)
         {
             ScenePreview.SetOuterVolume(profile.OuterVolume);
+            ScenePreview.SetOuterPitchMultiplier(0, profile.GetOuterPitchMultiplier(0));
+            if (profile.SecondarySampleOffset > 0)
+                ScenePreview.SetOuterPitchMultiplier(profile.SecondarySampleOffset,
+                    profile.GetOuterPitchMultiplier(profile.SecondarySampleOffset));
             foreach (var controls in FindObjectsByType<BukAudioPreviewControls>(FindObjectsSortMode.None))
                 controls.RefreshFromInspector(ScenePreview);
         }
         var clips = serializedObject.FindProperty("clips");
         if (selected >= 0)
             Play($"좌고 {Strengths[selected]} {(outerPreview ? "Outer" : "Inner")}", GetClip(clips, selected), profile.GetRegionGain(selected, outerPreview),
-                profile.GetPlaybackPitch(selected), () => ScenePreview?.PlayRegionSample(selected, outerPreview));
+                profile.GetPlaybackPitch(selected, outerPreview), () => ScenePreview?.PlayRegionSample(selected, outerPreview));
         EditorGUILayout.LabelField("양면 동시 타격", EditorStyles.boldLabel);
         columnHeading ??= new GUIStyle(EditorStyles.label) { alignment = TextAnchor.MiddleCenter };
         using (new EditorGUILayout.HorizontalScope())

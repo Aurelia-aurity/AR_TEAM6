@@ -52,6 +52,15 @@ public sealed class LiveDrumAudioTests
             AssertSingleVoiceForHit(audio, version, "janggu_head_b_outer", .5f,
                 janggu.GetPitch(janggu.SecondarySampleOffset));
 
+            tunedBuk.SetOuterPitchMultiplier(0, .9f);
+            tunedJanggu.SetOuterPitchMultiplier(0, 1.1f);
+            tunedJanggu.SetOuterPitchMultiplier(3, .85f);
+            AssertSingleVoiceForHit(audio, version, "buk_head_a_outer", .24f, pitches[1] * .9f);
+            AssertSingleVoiceForHit(audio, version, "buk_head_b_outer", .24f, pitches[1] * .9f);
+            AssertSingleVoiceForHit(audio, version, "buk_head_a_inner", .24f, pitches[1]);
+            AssertSingleVoiceForHit(audio, version, "janggu_head_a_outer", .24f, janggu.GetPitch(1) * 1.1f);
+            AssertSingleVoiceForHit(audio, version, "janggu_head_b_outer", .24f, janggu.GetPitch(4) * .85f);
+
             // The tuning inspector's runtime preview must use the same pitch and replace its previous voice.
             var previewRoot = new GameObject("Region tuning preview test");
             previewRoot.SetActive(false);
@@ -71,16 +80,18 @@ public sealed class LiveDrumAudioTests
                 player.PlayRegionSample(1, true);
                 var playing = player.GetComponentsInChildren<AudioSource>().Where(v => v.isPlaying).ToArray();
                 Assert.That(playing, Has.Length.EqualTo(1));
-                Assert.That(playing[0].pitch, Is.EqualTo(pitches[1]).Within(.001f));
+                Assert.That(playing[0].pitch, Is.EqualTo(pitches[1] * .9f).Within(.001f));
                 player.SetOuterVolume(0f);
                 player.PlayRegionSample(1, true);
                 Assert.That(player.GetComponentsInChildren<AudioSource>().Any(v => v.isPlaying), Is.False);
                 player.SetOuterVolume(.4f);
+                player.SetOuterPitchMultiplier(0, 1.1f);
                 Assert.That(player.SaveSessionTuning(), Is.False);
                 Assert.That(tunedBuk.OuterVolume, Is.EqualTo(.65f).Within(.001f));
                 player.KeepSessionTuning = true;
                 Assert.That(player.SaveSessionTuning(), Is.True);
                 Assert.That(tunedBuk.OuterVolume, Is.EqualTo(.4f).Within(.001f));
+                Assert.That(tunedBuk.GetOuterPitchMultiplier(1), Is.EqualTo(1.1f).Within(.001f));
             }
             finally
             {

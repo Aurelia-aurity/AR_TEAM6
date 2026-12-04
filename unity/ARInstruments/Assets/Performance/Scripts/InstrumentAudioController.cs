@@ -136,7 +136,7 @@ public sealed class InstrumentAudioController : MonoBehaviour
         if (profile == null) return;
         AudioClip clip = profile.GetSample(sample);
         float gain = profile.GetRegionGain(sample, outer);
-        float pitch = profile.GetPlaybackPitch(sample);
+        float pitch = profile.GetPlaybackPitch(sample, outer);
         Play(template, clip, gain, pitch);
     }
 
