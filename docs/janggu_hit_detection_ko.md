@@ -29,6 +29,8 @@
 
 인스펙터의 타격 판정 설정은 타격 감도, 연타·중복 타격 방지, 추적 끊김·복구로 나뉜다. 항목 위에 마우스를 올리면 조정 설명을 볼 수 있다. 거리는 보기 쉽게 cm로 표시하며 내부 저장값은 기존 Unity 단위를 유지한다(1 Unity 단위 = 1m 기준, 기본 재타격 거리 0.005 → 0.5cm). 복구 시간·거리 입력칸은 해당 제한을 켰을 때만 표시한다.
 
+DrumPerformance는 Assets/Performance/Prefabs/DrumPerformance.prefab을 공통으로 사용한다. Live 씬은 프리팹 기본 구성을 사용하며, 씬별 타격 설정 변경은 인스턴스 Override로 저장한다. Apply하면 프리팹 기본값이 바뀌므로 공통 변경에만 사용한다. Main 씬은 LiveDrumPerformance를 비활성화하고 같은 오브젝트에 기존 InstrumentHitDetector를 추가해 2D 판정을 유지한다. Main의 기존 오디오 소스와 북 전용 음원 프로필 연결을 보존한다. MainSceneBuilder도 같은 프리팹을 사용한다.
+
 Main의 InstrumentHitDetector는 기존 2D 설정과 3D fallback 설정을 유지한다. 추가된 복구·스윙 속도 항목도 해당 컴포넌트에서 조절할 수 있으며, Main 설정은 컴포넌트를 다시 활성화할 때 적용된다.
 
 현재 숫자 설정은 [HitDetectionCore.cs](../unity/ARInstruments/Assets/Performance/Scripts/HitDetectionCore.cs)의 C# 속성이다. 공통 연결 객체인 `InstrumentHitRuntime`의 `Detection` 속성으로 판정 설정을 조정할 수 있다. 프리뷰의 배치 슬라이더는 장구 위치와 회전을 바꾼다.

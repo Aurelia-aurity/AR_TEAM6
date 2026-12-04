@@ -25,7 +25,8 @@ public static class MainSceneBuilder
             "InstrumentProjectionCamera",
             "Instruments",
             "TrackingSystem",
-            "PerformanceSystem");
+            "PerformanceSystem",
+            "DrumPerformance");
 
         Camera mainCamera = Camera.main;
         if (mainCamera == null)
@@ -259,8 +260,15 @@ public static class MainSceneBuilder
 
     private static void CreatePerformanceSystem(Scene scene, Camera projectionCamera, Transform jangguTransform, Transform bukTransform)
     {
-        var perfObj = new GameObject("PerformanceSystem");
-        SceneManager.MoveGameObjectToScene(perfObj, scene);
+        var performancePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+            "Assets/Performance/Prefabs/DrumPerformance.prefab");
+        if (performancePrefab == null)
+            throw new InvalidOperationException("DrumPerformance.prefab is missing.");
+        var perfObj = (GameObject)PrefabUtility.InstantiatePrefab(performancePrefab, scene);
+        // Main retains its screen-space detector; only Live scenes use the context-driven core.
+        var livePerformance = perfObj.GetComponent<LiveDrumPerformance>();
+        livePerformance.enabled = false;
+        PrefabUtility.RecordPrefabInstancePropertyModifications(livePerformance);
 
         var hitDetector = perfObj.AddComponent<InstrumentHitDetector>();
         var detectorSo = new SerializedObject(hitDetector);
@@ -278,7 +286,7 @@ public static class MainSceneBuilder
             throw new InvalidOperationException("JangguSoundProfile.asset is missing.");
         }
 
-        var audioController = perfObj.AddComponent<InstrumentAudioController>();
+        var audioController = perfObj.GetComponent<InstrumentAudioController>();
         var audioSo = new SerializedObject(audioController);
         audioSo.FindProperty("jangguProfile").objectReferenceValue = soundProfile;
         var bukProfile = AssetDatabase.LoadAssetAtPath<BukSoundProfile>("Assets/Performance/Audio/BukSoundProfile.asset");

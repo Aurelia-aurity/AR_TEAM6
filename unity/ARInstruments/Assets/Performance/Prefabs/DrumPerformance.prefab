@@ -1,0 +1,76 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &951146290
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 951146291}
+  - component: {fileID: 951146288}
+  - component: {fileID: 951146289}
+  m_Layer: 0
+  m_Name: DrumPerformance
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &951146291
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 951146290}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &951146288
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 951146290}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1df58e092d2b47eb91da505e1d2ad21f, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: ARInstruments.Performance::LiveDrumPerformance
+  hitSettings:
+    rearmDistance: 0.005
+    minVelocityToTrigger: 1.5
+    maxVelocityToMap: 15
+    maxTrackingGapMs: 100
+    minHitIntervalMs: 0
+    peakVelocityWindowMs: 45
+    limitTrackingRecoveryWindow: 0
+    trackingRecoveryWindowMs: 200
+    limitRecoveryDistance: 0
+    maxRecoveryDistance: 0.5
+    maxRecoverySpeed: 10
+    useSwingSpeedMagnitude: 1
+--- !u!114 &951146289
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 951146290}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 13fee10fe6b8a04448f97880bc3e643b, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: ARInstruments.Performance::InstrumentAudioController
+  jangguProfile: {fileID: 11400000, guid: 5ac6474f567b4921acc61eab7473d597, type: 2}
+  bukProfile: {fileID: 11400000, guid: ad45262f1c3c4c339a720abec4a2ac72, type: 2}
+  primarySource: {fileID: 0}
+  secondarySource: {fileID: 0}
