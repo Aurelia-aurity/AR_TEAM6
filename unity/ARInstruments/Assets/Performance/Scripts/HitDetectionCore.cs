@@ -26,6 +26,52 @@ public sealed class InstrumentPad
     public float OuterRadius;
 }
 
+/// <summary>Scene-owned 3D hit settings, initialized from HitDetectionCore defaults.</summary>
+[Serializable]
+public sealed class HitDetectionSettings
+{
+    [SerializeField, Min(0f)] private float rearmDistance;
+    [SerializeField, Min(0f)] private float minVelocityToTrigger;
+    [SerializeField, Min(0f)] private float maxVelocityToMap;
+    [SerializeField, Min(0f)] private double maxTrackingGapMs;
+    [SerializeField, Min(0f)] private double minHitIntervalMs;
+    [SerializeField, Min(0f)] private double peakVelocityWindowMs;
+    [SerializeField, Tooltip("Disable for unlimited recovery time.")] private bool limitTrackingRecoveryWindow;
+    [SerializeField, Min(0f)] private double trackingRecoveryWindowMs = 200;
+    [SerializeField, Tooltip("Disable for unlimited recovery distance.")] private bool limitRecoveryDistance;
+    [SerializeField, Min(0f)] private float maxRecoveryDistance = .5f;
+    [SerializeField, Min(0f)] private float maxRecoverySpeed;
+    [SerializeField] private bool useSwingSpeedMagnitude;
+
+    public HitDetectionSettings()
+    {
+        var defaults = new HitDetectionCore();
+        rearmDistance = defaults.RearmDistance;
+        minVelocityToTrigger = defaults.MinVelocityToTrigger;
+        maxVelocityToMap = defaults.MaxVelocityToMap;
+        maxTrackingGapMs = defaults.MaxTrackingGapMs;
+        minHitIntervalMs = defaults.MinHitIntervalMs;
+        peakVelocityWindowMs = defaults.PeakVelocityWindowMs;
+        maxRecoverySpeed = defaults.MaxRecoverySpeed;
+        useSwingSpeedMagnitude = defaults.UseSwingSpeedMagnitude;
+    }
+
+    public void ApplyTo(HitDetectionCore core)
+    {
+        if (core == null) throw new ArgumentNullException(nameof(core));
+        core.RearmDistance = rearmDistance;
+        core.MinVelocityToTrigger = minVelocityToTrigger;
+        core.MaxVelocityToMap = maxVelocityToMap;
+        core.MaxTrackingGapMs = maxTrackingGapMs;
+        core.MinHitIntervalMs = minHitIntervalMs;
+        core.PeakVelocityWindowMs = peakVelocityWindowMs;
+        core.TrackingRecoveryWindowMs = limitTrackingRecoveryWindow ? trackingRecoveryWindowMs : double.PositiveInfinity;
+        core.MaxRecoveryDistance = limitRecoveryDistance ? maxRecoveryDistance : float.PositiveInfinity;
+        core.MaxRecoverySpeed = maxRecoverySpeed;
+        core.UseSwingSpeedMagnitude = useSwingSpeedMagnitude;
+    }
+}
+
 /// <summary>
 /// Module C hit detection. It consumes MalletState and publishes HitEvent.
 /// </summary>
@@ -34,20 +80,20 @@ public sealed class HitDetectionCore : IDisposable
     private const float MinSurfaceScale = 1e-6f;
 
     /// <summary>Distance in world units the tip must retreat in front of the surface to strike again.</summary>
-    public float RearmDistance { get; set; } = 0.3f;
+    public float RearmDistance { get; set; } = 0.005f;
     public float MinVelocityToTrigger { get; set; } = 1.5f;
     public float MaxVelocityToMap { get; set; } = 15.0f;
     public double MaxTrackingGapMs { get; set; } = 100.0;
     /// <summary>Minimum cooldown in milliseconds between consecutive hits from the same mallet (0 disables).</summary>
     public double MinHitIntervalMs { get; set; } = 0.0;
     /// <summary>Lookback window in milliseconds to retain peak inward swing velocity across jittery crossing frames (0 disables).</summary>
-    public double PeakVelocityWindowMs { get; set; } = 0.0;
+    public double PeakVelocityWindowMs { get; set; } = 45.0;
 
-    /// <summary>Opt-in recovery window from the last valid sample; positive infinity disables the time limit.</summary>
-    public double TrackingRecoveryWindowMs { get; set; } = 0.0;
-    public float MaxRecoveryDistance { get; set; } = 0.5f;
+    /// <summary>Recovery window from the last valid sample; positive infinity disables the time limit.</summary>
+    public double TrackingRecoveryWindowMs { get; set; } = double.PositiveInfinity;
+    public float MaxRecoveryDistance { get; set; } = float.PositiveInfinity;
     public float MaxRecoverySpeed { get; set; } = 10.0f;
-    public bool UseSwingSpeedMagnitude { get; set; }
+    public bool UseSwingSpeedMagnitude { get; set; } = true;
 
     private readonly List<InstrumentPad> activePads = new List<InstrumentPad>();
     private readonly MalletHitState leftMallet = new MalletHitState();

@@ -4,6 +4,13 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public sealed class LiveDrumPerformance : MonoBehaviour
 {
+    [SerializeField] private HitDetectionSettings hitSettings = new HitDetectionSettings();
+
+    private void OnValidate()
+    {
+        if (hits != null) hitSettings.ApplyTo(hits.Detection);
+    }
+
     private DrumStrikeSurfaces surfaces;
     private InstrumentHitRuntime hits;
 
@@ -40,12 +47,7 @@ public sealed class LiveDrumPerformance : MonoBehaviour
         if (ready)
         {
             hits = new InstrumentHitRuntime(surfaces.Pads);
-            hits.Detection.TrackingRecoveryWindowMs = double.PositiveInfinity;
-            hits.Detection.MaxRecoveryDistance = float.PositiveInfinity;
-            hits.Detection.UseSwingSpeedMagnitude = true;
-            hits.Detection.RearmDistance = .005f;
-            hits.Detection.MinHitIntervalMs = 0.0;
-            hits.Detection.PeakVelocityWindowMs = 45.0;
+            hitSettings.ApplyTo(hits.Detection);
             hits.Subscribe();
         }
 

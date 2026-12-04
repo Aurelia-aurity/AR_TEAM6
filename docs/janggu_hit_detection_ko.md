@@ -15,13 +15,21 @@
 | --- | ---: | --- |
 | `MinVelocityToTrigger` | 1.5 월드 단위/초 | 느린 접근도 타격으로 잡히면 올린다. 면을 정확히 통과하는 약한 타격이 빠지면 깊이와 좌표 정렬을 확인한 뒤 낮춘다. |
 | `MaxVelocityToMap` | 15 월드 단위/초 | 이 속도부터 강도가 100%다. 대부분의 타격이 100%면 올리고, 세게 쳐도 강도가 계속 낮으면 낮춘다. 최소 속도보다 크게 설정한다. |
-| `RearmDistance` | 0.3 월드 단위 | 면 근처에서 흔들릴 때 중복 타격이 나면 늘린다. 채를 들어 올려도 연타가 어려우면 줄인다. |
+| `RearmDistance` | 0.005 월드 단위 | 면 근처에서 흔들릴 때 중복 타격이 나면 늘린다. 채를 들어 올려도 연타가 어려우면 줄인다. |
 | `MaxTrackingGapMs` | 100ms | 실제 샘플 간격을 기록한 뒤 조정한다. 값을 줄이면 오래 끊긴 경로를 이어 판정하는 경우가 줄고, 간격이 긴 유효 타격도 더 많이 건너뛸 수 있다. |
 | `HitBox2D` | 프리뷰에서 안쪽 원판 메시의 너비·높이 사용 | 가장자리 오판정이 있으면 사각형 크기를 바꾸기 전에 `HitSurface`의 위치와 로컬 +Z 방향을 확인한다. |
 
 강도는 최소 속도부터 최대 강도 기준 속도까지 선형으로 정규화한다. `HitSurface`는 패드를 등록할 때 필수이며, 면의 위치와 방향을 설정하는 기준이다.
 
 프리뷰는 양쪽 안쪽 원판의 실제 메시 중심을 비교해 각 면의 바깥쪽을 구하고, 그쪽을 `HitSurface`의 +Z로 설정한다. 장구와 북은 A·B면의 X축 배치가 반대이므로 면 이름만으로 방향을 정하지 않는다. 타격 평면도 메시 두께의 바깥쪽 끝에 둔다.
+
+기본값은 JangguPlacementLive의 튜닝을 따른다. 피크 속도 유지 시간은 45ms, 최소 타격 간격은 0ms이며 전체 스윙 속도를 사용한다. 추적 복구 시간과 거리는 무제한이고 복구 속도 상한은 10이다.
+
+씬별 조정은 JangguPlacementLive의 DrumPerformance 오브젝트에 있는 LiveDrumPerformance 컴포넌트에서 Hit Settings를 펼쳐 수행한다. 장구·북 타격 프리뷰도 각 프리뷰 컴포넌트에 같은 항목이 있다. 공용 프로필 에셋을 사용하지 않으며 씬을 저장해야 수정값이 유지된다. Live와 프리뷰에서는 Play 중 수정도 즉시 반영되지만, Play 중 변경은 종료 후 Unity의 일반 규칙에 따라 되돌아간다. Limit Tracking Recovery Window와 Limit Recovery Distance를 켜면 각각 시간·거리 제한을 적용한다. DrumPerformance에는 LiveDrumPerformance와 InstrumentAudioController를 함께 두며, CameraDisplay는 카메라 표시와 배치를 담당한다.
+
+인스펙터의 타격 판정 설정은 타격 감도, 연타·중복 타격 방지, 추적 끊김·복구로 나뉜다. 항목 위에 마우스를 올리면 조정 설명을 볼 수 있다. 거리는 보기 쉽게 cm로 표시하며 내부 저장값은 기존 Unity 단위를 유지한다(1 Unity 단위 = 1m 기준, 기본 재타격 거리 0.005 → 0.5cm). 복구 시간·거리 입력칸은 해당 제한을 켰을 때만 표시한다.
+
+Main의 InstrumentHitDetector는 기존 2D 설정과 3D fallback 설정을 유지한다. 추가된 복구·스윙 속도 항목도 해당 컴포넌트에서 조절할 수 있으며, Main 설정은 컴포넌트를 다시 활성화할 때 적용된다.
 
 현재 숫자 설정은 [HitDetectionCore.cs](../unity/ARInstruments/Assets/Performance/Scripts/HitDetectionCore.cs)의 C# 속성이다. 공통 연결 객체인 `InstrumentHitRuntime`의 `Detection` 속성으로 판정 설정을 조정할 수 있다. 프리뷰의 배치 슬라이더는 장구 위치와 회전을 바꾼다.
 

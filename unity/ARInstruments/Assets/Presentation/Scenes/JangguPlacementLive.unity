@@ -739,12 +739,6 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 419987144912059104, guid: b4996c2f380d8544caebb453dcb053ec, type: 3}
       insertIndex: -1
       addedObject: {fileID: 951146287}
-    - targetCorrespondingSourceObject: {fileID: 419987144912059104, guid: b4996c2f380d8544caebb453dcb053ec, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 951146288}
-    - targetCorrespondingSourceObject: {fileID: 419987144912059104, guid: b4996c2f380d8544caebb453dcb053ec, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 951146289}
   m_SourcePrefab: {fileID: 100100000, guid: b4996c2f380d8544caebb453dcb053ec, type: 3}
 --- !u!114 &951146282 stripped
 MonoBehaviour:
@@ -791,13 +785,46 @@ MonoBehaviour:
   markerBukInstrument: {fileID: 2177081881113483414, guid: bb7e887fa1248954180f13a02b8c9e32, type: 3}
   markerCameraDeviceName:
   markerCalibrationProfilePath: docs/calibration/droidcam-primary-1280x720.json
+--- !u!1 &951146290
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 951146291}
+  - component: {fileID: 951146288}
+  - component: {fileID: 951146289}
+  m_Layer: 0
+  m_Name: DrumPerformance
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &951146291
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 951146290}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &951146288
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 951146286}
+  m_GameObject: {fileID: 951146290}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 1df58e092d2b47eb91da505e1d2ad21f, type: 3}
@@ -809,7 +836,7 @@ MonoBehaviour:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 951146286}
+  m_GameObject: {fileID: 951146290}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 13fee10fe6b8a04448f97880bc3e643b, type: 3}
@@ -1115,6 +1142,7 @@ SceneRoots:
   - {fileID: 410087041}
   - {fileID: 832575519}
   - {fileID: 951146281}
+  - {fileID: 951146291}
   - {fileID: 1912995730}
   - {fileID: 831220828}
   - {fileID: 505546744}
