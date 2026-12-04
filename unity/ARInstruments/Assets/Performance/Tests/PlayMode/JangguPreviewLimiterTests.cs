@@ -52,7 +52,7 @@ public sealed class JangguPreviewLimiterTests
         preview.enabled = false;
         yield return null;
         Assert.That(preview.gameObject.activeInHierarchy, Is.True);
-        Assert.That(Object.FindObjectsByType<InstrumentOutputLimiter>(FindObjectsSortMode.None), Is.Empty);
+        Assert.That(Object.FindObjectsByType<InstrumentOutputLimiter>(), Is.Empty);
         pairButton.onClick.Invoke();
         preview.PlaySample(0);
         preview.PlayDeong(0);
@@ -64,7 +64,7 @@ public sealed class JangguPreviewLimiterTests
 
         preview.enabled = true;
         yield return null;
-        Assert.That(Object.FindObjectsByType<InstrumentOutputLimiter>(FindObjectsSortMode.None), Is.Not.Empty);
+        Assert.That(Object.FindObjectsByType<InstrumentOutputLimiter>(), Is.Not.Empty);
         pairButton.onClick.Invoke();
         Assert.That(System.Array.Exists(preview.GetComponentsInChildren<AudioSource>(), source => source.isPlaying),
             Is.True, "Reenabling the preview must restore pair playback.");

@@ -45,7 +45,7 @@ public class InstrumentSamplePlayer : MonoBehaviour
     private bool AcquireLimiters()
     {
         bool allAvailable = true;
-        foreach (var listener in FindObjectsByType<AudioListener>(FindObjectsSortMode.None))
+        foreach (var listener in FindObjectsByType<AudioListener>())
         {
             if (!listener.isActiveAndEnabled)
             {

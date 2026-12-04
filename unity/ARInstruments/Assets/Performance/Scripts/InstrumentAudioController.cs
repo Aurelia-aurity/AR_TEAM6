@@ -161,7 +161,7 @@ public sealed class InstrumentAudioController : MonoBehaviour
     private bool AcquireLimiters()
     {
         bool allAvailable = true;
-        foreach (AudioListener listener in FindObjectsByType<AudioListener>(FindObjectsSortMode.None))
+        foreach (AudioListener listener in FindObjectsByType<AudioListener>())
         {
             if (!listener.isActiveAndEnabled)
             {
