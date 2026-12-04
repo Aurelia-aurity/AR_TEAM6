@@ -16,6 +16,10 @@ public sealed class InstrumentAudioController : MonoBehaviour
     [SerializeField] private AudioSource primarySource;
     [SerializeField] private AudioSource secondarySource;
 
+    [Header("Outer region volume (relative to Inner)")]
+    [SerializeField, Range(0f, 1f)] private float jangguOuterVolume = 0.65f;
+    [SerializeField, Range(0f, 1f)] private float bukOuterVolume = 0.65f;
+
     private InstrumentVoiceBank voices;
     private readonly List<InstrumentOutputLimiter> limiters = new List<InstrumentOutputLimiter>();
     private Coroutine pendingLimiterAcquisition;
@@ -112,33 +116,31 @@ public sealed class InstrumentAudioController : MonoBehaviour
                 PlaySample(jangguProfile, primarySource, strength, 1.0f);
                 break;
             case "janggu_head_a_outer":
-                PlaySample(jangguProfile, primarySource, strength, 1.06f);
+                PlaySample(jangguProfile, primarySource, strength, 1.06f, jangguOuterVolume);
                 break;
             case "janggu_head_b_inner":
                 PlaySample(jangguProfile, secondarySource, StrengthCount + strength, 1.0f);
                 break;
             case "janggu_head_b_outer":
-                PlaySample(jangguProfile, secondarySource, StrengthCount + strength, 1.05f);
+                PlaySample(jangguProfile, secondarySource, StrengthCount + strength, 1.05f, jangguOuterVolume);
                 break;
             case "buk_head_a_inner":
             case "buk_head_b_inner":
-                if (bukProfile != null)
-                    PlaySample(bukProfile, secondarySource, strength, 1.0f);
-                else
-                    PlaySample(jangguProfile, secondarySource, StrengthCount + strength, 0.78f);
+                PlaySample(bukProfile, secondarySource, strength, 1.0f);
                 break;
             case "buk_head_a_outer":
             case "buk_head_b_outer":
-                PlaySample(jangguProfile, secondarySource, StrengthCount + strength, 0.92f);
+                PlaySample(bukProfile, secondarySource, strength, 0.92f, bukOuterVolume);
                 break;
         }
     }
 
-    private void PlaySample(InstrumentSoundProfile profile, AudioSource template, int sample, float pitchMultiplier)
+    private void PlaySample(InstrumentSoundProfile profile, AudioSource template, int sample, float pitchMultiplier,
+        float volumeMultiplier = 1f)
     {
         if (profile == null) return;
         AudioClip clip = profile.GetSample(sample);
-        float gain = profile.GetGain(sample);
+        float gain = profile.GetGain(sample) * Mathf.Clamp01(volumeMultiplier);
         float pitch = Mathf.Clamp(profile.GetPitch(sample) * pitchMultiplier, MinPitch, MaxPitch);
         Play(template, clip, gain, pitch);
     }

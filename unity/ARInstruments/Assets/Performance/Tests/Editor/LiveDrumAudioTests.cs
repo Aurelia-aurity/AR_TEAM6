@@ -11,7 +11,7 @@ public sealed class LiveDrumAudioTests
     private const string LiveScenePath = "Assets/Presentation/Scenes/JangguPlacementLive.unity";
 
     [UnityTest]
-    public IEnumerator LiveAudioPlaysOneDedicatedBukSampleForEachInnerHit()
+    public IEnumerator LiveAudioUsesBukSamplesForBothRegions()
     {
         EditorSceneManager.OpenScene(LiveScenePath);
         GameObject.Find("PrimaryCameraInput").SetActive(false);
@@ -41,14 +41,30 @@ public sealed class LiveDrumAudioTests
                     AssertSingleVoiceForHit(audio, version, region, forces[i], pitches[i]);
             AssertSingleVoiceForHit(audio, version, "janggu_head_b_inner", .24f,
                 janggu.GetPitch(janggu.SecondarySampleOffset + 1));
-            // Live play now emits outer-region events through these existing sound mappings.
             foreach (string region in new[] { "buk_head_a_outer", "buk_head_b_outer" })
-                AssertSingleVoiceForHit(audio, version, region, .5f,
-                    janggu.GetPitch(janggu.SecondarySampleOffset + 1) * .92f);
+                for (int i = 0; i < forces.Length; i++)
+                    AssertSingleVoiceForHit(audio, version, region, forces[i], pitches[i] * .92f);
             AssertSingleVoiceForHit(audio, version, "janggu_head_a_outer", .24f,
                 janggu.GetPitch(1) * 1.06f);
             AssertSingleVoiceForHit(audio, version, "janggu_head_b_outer", .5f,
-                janggu.GetPitch(janggu.SecondarySampleOffset + 1) * 1.05f);
+                janggu.GetPitch(janggu.SecondarySampleOffset) * 1.05f);
+
+            serializedAudio.Update();
+            Assert.That(serializedAudio.FindProperty("bukOuterVolume").floatValue, Is.EqualTo(.65f).Within(.001f));
+            Assert.That(serializedAudio.FindProperty("jangguOuterVolume").floatValue, Is.EqualTo(.65f).Within(.001f));
+            serializedAudio.FindProperty("bukOuterVolume").floatValue = 0f;
+            serializedAudio.FindProperty("jangguOuterVolume").floatValue = 0f;
+            serializedAudio.ApplyModifiedPropertiesWithoutUndo();
+            foreach (string instrument in new[] { "buk", "janggu" })
+                foreach (string face in new[] { "a", "b" })
+                    AssertSilentHit(audio, version, $"{instrument}_head_{face}_outer");
+            AssertSingleVoiceForHit(audio, version, "buk_head_a_inner", .24f, pitches[1]);
+            // Restore Outer gain so missing-profile checks also exercise audible Outer hits.
+            serializedAudio.FindProperty("bukOuterVolume").floatValue = .65f;
+            serializedAudio.ApplyModifiedPropertiesWithoutUndo();
+            audio.SetBukProfile(null);
+            foreach (string region in new[] { "buk_head_a_inner", "buk_head_b_inner", "buk_head_a_outer", "buk_head_b_outer" })
+                AssertSilentHit(audio, version, region);
         }
         finally
         {
@@ -58,6 +74,13 @@ public sealed class LiveDrumAudioTests
         }
 
         yield return new ExitPlayMode();
+    }
+
+    private static void AssertSilentHit(InstrumentAudioController audio, long version, string region)
+    {
+        audio.Stop();
+        GameEventBus.OnValidHit?.Invoke(new HitEvent { ContextVersion = version, InstrumentId = region, HitForce = .24f });
+        Assert.That(audio.IsAnyVoicePlaying, Is.False, region);
     }
 
     private static void AssertSingleVoiceForHit(InstrumentAudioController audio, long version, string region,
