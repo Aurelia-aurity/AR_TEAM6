@@ -24,6 +24,7 @@ internal sealed class InstrumentSoundProfileEditor : Editor
     public InstrumentSamplePlayer ScenePreview { get; set; }
 
     private bool showReferences;
+    private bool outerPreview;
     private GUIStyle columnHeading;
     private double previewEnd;
 
@@ -31,6 +32,8 @@ internal sealed class InstrumentSoundProfileEditor : Editor
     {
         serializedObject.Update();
         var profile = (InstrumentSoundProfile)target;
+        EditorGUILayout.Slider(serializedObject.FindProperty("outerVolume"), 0f, 1f,
+            new GUIContent("Outer 음량 배수", "Inner 대비 Outer의 음량입니다. A/B 양면에 공통 적용됩니다."));
         if (profile is BukSoundProfile buk) { DrawBuk(buk); return; }
         var deong = serializedObject.FindProperty("deong");
         var deok = serializedObject.FindProperty("deok");
@@ -52,11 +55,12 @@ internal sealed class InstrumentSoundProfileEditor : Editor
 
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("덕·쿵 샘플 설정", EditorStyles.boldLabel);
-        int sampleToPlay = DrawSampleSettings("덕", "deokVolumes", "deokPitches", 0);
-        int kungToPlay = DrawSampleSettings("쿵", "kungVolumes", "kungPitches", Strengths.Length);
+        int sampleToPlay = DrawSampleSettings("덕(A)", "deokVolumes", "deokPitches", 0);
+        int kungToPlay = DrawSampleSettings("쿵(B)", "kungVolumes", "kungPitches", Strengths.Length);
 
         if (serializedObject.ApplyModifiedProperties() && Application.isPlaying && ScenePreview != null)
         {
+            ScenePreview.SetOuterVolume(profile.OuterVolume);
             foreach (var controls in FindObjectsByType<JangguAudioPreviewControls>(FindObjectsSortMode.None))
             {
                 controls.RefreshFromInspector(ScenePreview as JangguAudioPreview);
@@ -68,9 +72,9 @@ internal sealed class InstrumentSoundProfileEditor : Editor
         {
             bool isKung = sample >= Strengths.Length;
             int strength = sample % Strengths.Length;
-            Play($"{(isKung ? "쿵" : "덕")} {Strengths[strength]}",
-                GetClip(isKung ? kung : deok, strength), profile.GetGain(sample), profile.GetPitch(sample),
-                () => ScenePreview?.PlaySample(sample));
+            Play($"{(isKung ? "쿵" : "덕")} {Strengths[strength]} {(outerPreview ? "Outer" : "Inner")}",
+                GetClip(isKung ? kung : deok, strength), profile.GetRegionGain(sample, outerPreview), profile.GetPlaybackPitch(sample),
+                () => ScenePreview?.PlayRegionSample(sample, outerPreview));
         }
 
         EditorGUILayout.Space();
@@ -151,12 +155,15 @@ internal sealed class InstrumentSoundProfileEditor : Editor
         EditorGUILayout.LabelField("좌고 · A/B 공통 음원", EditorStyles.boldLabel);
         int selected = DrawSampleSettings("좌고", "volumes", "pitches", 0);
         if (serializedObject.ApplyModifiedProperties() && ScenePreview != null)
+        {
+            ScenePreview.SetOuterVolume(profile.OuterVolume);
             foreach (var controls in FindObjectsByType<BukAudioPreviewControls>(FindObjectsSortMode.None))
                 controls.RefreshFromInspector(ScenePreview);
+        }
         var clips = serializedObject.FindProperty("clips");
         if (selected >= 0)
-            Play($"좌고 {Strengths[selected]}", GetClip(clips, selected), profile.GetGain(selected),
-                profile.GetPitch(selected), () => ScenePreview?.PlaySample(selected));
+            Play($"좌고 {Strengths[selected]} {(outerPreview ? "Outer" : "Inner")}", GetClip(clips, selected), profile.GetRegionGain(selected, outerPreview),
+                profile.GetPlaybackPitch(selected), () => ScenePreview?.PlayRegionSample(selected, outerPreview));
         EditorGUILayout.LabelField("양면 동시 타격", EditorStyles.boldLabel);
         columnHeading ??= new GUIStyle(EditorStyles.label) { alignment = TextAnchor.MiddleCenter };
         using (new EditorGUILayout.HorizontalScope())
@@ -219,7 +226,7 @@ internal sealed class InstrumentSoundProfileEditor : Editor
         {
             using (new EditorGUILayout.HorizontalScope())
             {
-                GUILayout.Label($"{stroke} {Strengths[index]}", GUILayout.Width(45));
+                GUILayout.Label($"{stroke} {Strengths[index]}", GUILayout.Width(65));
                 float oldLabelWidth = EditorGUIUtility.labelWidth;
                 EditorGUIUtility.labelWidth = 35f;
                 volumes[index] = EditorGUILayout.Slider("음량", volumes[index], 0f, InstrumentSoundProfile.MaxGain);
@@ -227,9 +234,15 @@ internal sealed class InstrumentSoundProfileEditor : Editor
                 pitches[index] = EditorGUILayout.Slider("피치", pitches[index],
                     InstrumentSoundProfile.MinPitch, InstrumentSoundProfile.MaxPitch);
                 EditorGUIUtility.labelWidth = oldLabelWidth;
-                if (GUILayout.Button("재생", GUILayout.Width(42)))
+                if (GUILayout.Button("▶ Inner", GUILayout.Width(65)))
                 {
                     selected = offset + index;
+                    outerPreview = false;
+                }
+                if (GUILayout.Button("▶ Outer", GUILayout.Width(65)))
+                {
+                    selected = offset + index;
+                    outerPreview = true;
                 }
             }
         }
@@ -247,6 +260,7 @@ internal sealed class InstrumentSoundProfileEditor : Editor
     private void Play(string label, AudioClip first, float firstVolume, float firstPitch, Action playInGame,
         AudioClip second = null, float secondVolume = 0f, float secondPitch = 1f, bool isCombination = false)
     {
+        if (activePreview != null && activePreview != this) activePreview.StopPlayback();
         StopPlayback();
         if (first == null || (isCombination && second == null))
         {
@@ -256,7 +270,9 @@ internal sealed class InstrumentSoundProfileEditor : Editor
 
         if (Application.isPlaying && ScenePreview != null)
         {
+            ScenePreview.Stop();
             playInGame();
+            activePreview = this;
         }
         else
         {
@@ -430,8 +446,9 @@ internal sealed class InstrumentSoundProfileEditor : Editor
 
         if (ReferenceEquals(activePreview, this))
         {
+            if (ScenePreview != null) ScenePreview.Stop();
             activePreview = null;
-            StopPreview.Invoke(null, null);
+            StopPreview?.Invoke(null, null);
         }
 
         DeletePreviewAsset();

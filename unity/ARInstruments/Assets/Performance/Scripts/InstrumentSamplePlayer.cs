@@ -12,6 +12,7 @@ public class InstrumentSamplePlayer : MonoBehaviour
     private InstrumentSoundProfile sessionProfile;
     private int editedGains;
     private int editedPitches;
+    private bool editedOuterVolume;
 
     public bool KeepSessionTuning { get; set; }
     public InstrumentSoundProfile SavedProfile => profile;
@@ -134,13 +135,22 @@ public class InstrumentSamplePlayer : MonoBehaviour
         }
     }
 
+    public void SetOuterVolume(float value)
+    {
+        if (sessionProfile == null) return;
+        sessionProfile.SetOuterVolume(value);
+        editedOuterVolume = true;
+    }
+
     public bool SaveSessionTuning()
     {
         if (!KeepSessionTuning || sessionProfile == null || profile == null ||
-            (editedGains | editedPitches) == 0)
+            ((editedGains | editedPitches) == 0 && !editedOuterVolume))
         {
             return false;
         }
+
+        if (editedOuterVolume) profile.SetOuterVolume(sessionProfile.OuterVolume);
 
         for (int sample = 0; sample < Profile.NumberOfSamples; sample++)
         {
@@ -168,6 +178,14 @@ public class InstrumentSamplePlayer : MonoBehaviour
     {
         AudioClip clip = Profile?.GetSample(sample);
         Play(primarySource, clip, GetGain(sample), GetPitch(sample));
+    }
+
+    public void PlayRegionSample(int sample, bool outer)
+    {
+        if (Profile == null) return;
+        Stop();
+        Play(sample >= StrengthCount ? secondarySource : primarySource, Profile.GetSample(sample),
+            Profile.GetRegionGain(sample, outer), Profile.GetPlaybackPitch(sample));
     }
 
     public void PlayPair(int selection)

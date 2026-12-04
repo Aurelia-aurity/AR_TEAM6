@@ -26,6 +26,34 @@ public sealed class BukSoundProfileTests
         }
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RegionTuning_UsesSharedGainAndPitchForEachStrength(bool janggu)
+    {
+        InstrumentSoundProfile profile = janggu
+            ? ScriptableObject.CreateInstance<JangguSoundProfile>()
+            : ScriptableObject.CreateInstance<BukSoundProfile>();
+        try
+        {
+            profile.SetOuterVolume(.4f);
+            for (int sample = 0; sample < profile.NumberOfSamples; sample++)
+            {
+                profile.SetGain(sample, 1.8f);
+                profile.SetPitch(sample, 1.1f);
+                Assert.That(profile.GetRegionGain(sample, false), Is.EqualTo(1.8f).Within(.0001f));
+                Assert.That(profile.GetRegionGain(sample, true), Is.EqualTo(.72f).Within(.0001f));
+                Assert.That(profile.GetPlaybackPitch(sample), Is.EqualTo(1.1f).Within(.0001f));
+            }
+            profile.SetOuterVolume(2f);
+            Assert.That(profile.OuterVolume, Is.EqualTo(1f));
+            profile.SetOuterVolume(float.NaN);
+            Assert.That(profile.OuterVolume, Is.EqualTo(1f));
+            profile.SetOuterVolume(-1f);
+            Assert.That(profile.OuterVolume, Is.Zero);
+        }
+        finally { Object.DestroyImmediate(profile); }
+    }
+
     // Reference: 2efc509, original Buk WAVs, gain 3.9, output 0.35, ceiling 0.95, release 50ms.
     [TestCase(0, 0.44146159383220795)]
     [TestCase(1, 0.4185954034534779)]
