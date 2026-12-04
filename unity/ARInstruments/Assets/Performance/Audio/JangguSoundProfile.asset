@@ -12,6 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1dd494fc40654c9e9cb2c82f865a4c40, type: 3}
   m_Name: JangguSoundProfile
   m_EditorClassIdentifier:
+  outerPitchMultipliers: {x: 1.11, y: 1.13}
+  outerVolume: 0.61
   deong:
   - {fileID: 8300000, guid: 546f88bbb6c4b0a44b71a00372feb2c1, type: 3}
   - {fileID: 8300000, guid: 324e3653c17e02e4b938ee94d226359f, type: 3}

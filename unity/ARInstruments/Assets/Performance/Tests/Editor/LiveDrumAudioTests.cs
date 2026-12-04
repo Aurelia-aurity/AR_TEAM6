@@ -28,6 +28,12 @@ public sealed class LiveDrumAudioTests
         // Distinct pitches make the sample index observable on the pooled voice.
         var tunedBuk = Object.Instantiate(buk);
         var tunedJanggu = Object.Instantiate(janggu);
+        // Exercise a controlled baseline independently of the saved listening preferences.
+        tunedBuk.SetOuterVolume(.65f);
+        tunedBuk.SetOuterPitchMultiplier(0, 1f);
+        tunedJanggu.SetOuterVolume(.65f);
+        tunedJanggu.SetOuterPitchMultiplier(0, 1f);
+        tunedJanggu.SetOuterPitchMultiplier(3, 1f);
         serializedAudio.FindProperty("jangguProfile").objectReferenceValue = tunedJanggu;
         serializedAudio.ApplyModifiedPropertiesWithoutUndo();
         float[] pitches = { 1.2f, .9f, .7f };
