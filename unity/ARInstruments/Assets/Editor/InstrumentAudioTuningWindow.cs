@@ -23,7 +23,7 @@ internal sealed class InstrumentAudioTuningWindow : EditorWindow
             return;
         }
 
-        foreach (var preview in FindObjectsByType<InstrumentSamplePlayer>(FindObjectsSortMode.None))
+        foreach (var preview in FindObjectsByType<InstrumentSamplePlayer>())
         {
             if (preview.SaveSessionTuning())
             {

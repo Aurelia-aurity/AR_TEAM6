@@ -73,7 +73,7 @@ internal sealed class InstrumentSoundProfileEditor : Editor
             if (profile.SecondarySampleOffset > 0)
                 ScenePreview.SetOuterPitchMultiplier(profile.SecondarySampleOffset,
                     profile.GetOuterPitchMultiplier(profile.SecondarySampleOffset));
-            foreach (var controls in FindObjectsByType<JangguAudioPreviewControls>(FindObjectsSortMode.None))
+            foreach (var controls in FindObjectsByType<JangguAudioPreviewControls>())
             {
                 controls.RefreshFromInspector(ScenePreview as JangguAudioPreview);
             }
@@ -173,7 +173,7 @@ internal sealed class InstrumentSoundProfileEditor : Editor
             if (profile.SecondarySampleOffset > 0)
                 ScenePreview.SetOuterPitchMultiplier(profile.SecondarySampleOffset,
                     profile.GetOuterPitchMultiplier(profile.SecondarySampleOffset));
-            foreach (var controls in FindObjectsByType<BukAudioPreviewControls>(FindObjectsSortMode.None))
+            foreach (var controls in FindObjectsByType<BukAudioPreviewControls>())
                 controls.RefreshFromInspector(ScenePreview);
         }
         var clips = serializedObject.FindProperty("clips");
