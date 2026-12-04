@@ -5,6 +5,35 @@ public sealed class InstrumentPeakLimiterTests
 {
     private const float Tolerance = 0.000001f;
 
+    [Test]
+    public void CustomCeiling_LimitsBothPolarities()
+    {
+        var samples = new[] { 2f, -2f };
+        new InstrumentPeakLimiter().Process(samples, 2, 48000, .6f, .1f);
+        Assert.That(samples[0], Is.EqualTo(.6f).Within(Tolerance));
+        Assert.That(samples[1], Is.EqualTo(-.6f).Within(Tolerance));
+    }
+
+    [Test]
+    public void LongerRelease_RecoversMoreSlowly_AndResetRemovesAttenuation()
+    {
+        var fast = new InstrumentPeakLimiter();
+        var slow = new InstrumentPeakLimiter();
+        fast.Process(new[] { 2f }, 1, 48000, .8f, .01f);
+        slow.Process(new[] { 2f }, 1, 48000, .8f, .2f);
+        var fastBuffer = new float[4800];
+        var slowBuffer = new float[4800];
+        Array.Fill(fastBuffer, .5f);
+        Array.Fill(slowBuffer, .5f);
+        fast.Process(fastBuffer, 1, 48000, .8f, .01f);
+        slow.Process(slowBuffer, 1, 48000, .8f, .2f);
+        Assert.That(fastBuffer[4799], Is.GreaterThan(slowBuffer[4799]));
+        slow.Reset();
+        var next = new[] { .5f };
+        slow.Process(next, 1, 48000, .8f, .2f);
+        Assert.That(next[0], Is.EqualTo(.5f));
+    }
+
     [TestCase(1)]
     [TestCase(2)]
     public void SignalBelowCeiling_PassesThroughUnchanged(int channels)

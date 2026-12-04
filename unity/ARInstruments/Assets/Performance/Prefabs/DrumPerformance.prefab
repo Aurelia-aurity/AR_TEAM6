@@ -74,3 +74,8 @@ MonoBehaviour:
   bukProfile: {fileID: 11400000, guid: ad45262f1c3c4c339a720abec4a2ac72, type: 2}
   primarySource: {fileID: 0}
   secondarySource: {fileID: 0}
+  outputSettings:
+    outputMultiplier: 0.95
+    limiterEnabled: 1
+    ceiling: 0.98
+    releaseMs: 50

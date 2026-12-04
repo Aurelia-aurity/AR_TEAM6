@@ -98,8 +98,8 @@ public sealed class BukSoundProfileTests
             for (int a = 0; a < 3; a++)
                 for (int b = 0; b < 3; b++)
                 {
-                    object[] arguments = { profile.GetSample(a), gain * InstrumentSoundProfile.PlaybackGain,
-                        profile.GetSample(b), gain * InstrumentSoundProfile.PlaybackGain, 1f, 1f, null };
+                    object[] arguments = { profile.GetSample(a), gain * InstrumentOutputSettings.DefaultMultiplier,
+                        profile.GetSample(b), gain * InstrumentOutputSettings.DefaultMultiplier, 1f, 1f, null };
                     var clip = (AudioClip)type.GetMethod("ImportPreviewMix", flags).Invoke(editor, arguments);
                     Assert.That(clip, Is.Not.Null, arguments[6] as string);
                     var samples = new float[clip.samples * clip.channels];

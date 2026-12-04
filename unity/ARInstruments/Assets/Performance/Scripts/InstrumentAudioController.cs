@@ -13,8 +13,14 @@ public sealed class InstrumentAudioController : MonoBehaviour
 {
     [SerializeField] private JangguSoundProfile jangguProfile;
     [SerializeField] private BukSoundProfile bukProfile;
-    [SerializeField] private AudioSource primarySource;
-    [SerializeField] private AudioSource secondarySource;
+    [SerializeField, HideInInspector] private AudioSource primarySource;
+    [SerializeField, HideInInspector] private AudioSource secondarySource;
+
+    [SerializeField, InspectorName("공통 출력 · 리미터")]
+    private InstrumentOutputSettings outputSettings = new InstrumentOutputSettings();
+    private volatile bool outputSettingsDirty;
+
+    private void OnValidate() => outputSettingsDirty = true;
 
     private InstrumentVoiceBank voices;
     private readonly List<InstrumentOutputLimiter> limiters = new List<InstrumentOutputLimiter>();
@@ -39,7 +45,15 @@ public sealed class InstrumentAudioController : MonoBehaviour
         voices = new InstrumentVoiceBank(transform, primarySource, secondarySource);
     }
 
-    private void Update() => voices?.Tick();
+    private void Update()
+    {
+        voices?.Tick();
+        if (!outputSettingsDirty) return;
+        outputSettingsDirty = false;
+        var settings = outputSettings.Capture();
+        foreach (var limiter in limiters)
+            if (limiter != null) limiter.SetOutputSettings(this, settings);
+    }
 
     private void OnEnable()
     {
@@ -69,7 +83,9 @@ public sealed class InstrumentAudioController : MonoBehaviour
         for (int i = 0; i < limiters.Count; i++)
         {
             InstrumentOutputLimiter limiter = limiters[i];
-            if (limiter != null && --limiter.PreviewUsers == 0)
+            if (limiter == null) continue;
+            limiter.RemoveOutputSettings(this);
+            if (limiter.PreviewUsers > 0 && --limiter.PreviewUsers == 0)
             {
                 limiter.PreviewUsers = -1;
                 Destroy(limiter);
@@ -158,6 +174,7 @@ public sealed class InstrumentAudioController : MonoBehaviour
     private bool AcquireLimiters()
     {
         bool allAvailable = true;
+        var settings = outputSettings.Capture();
         foreach (AudioListener listener in FindObjectsByType<AudioListener>())
         {
             if (!listener.isActiveAndEnabled)
@@ -179,8 +196,10 @@ public sealed class InstrumentAudioController : MonoBehaviour
             else if (limiter.PreviewUsers > 0 && !limiters.Contains(limiter))
             {
                 limiter.PreviewUsers++;
-                limiters.Add(limiter);
             }
+            if (limiter.PreviewUsers < 0) continue;
+            if (!limiters.Contains(limiter)) limiters.Add(limiter);
+            limiter.SetOutputSettings(this, settings);
         }
 
         return allAvailable;
