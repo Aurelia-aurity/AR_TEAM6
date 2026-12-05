@@ -13,6 +13,7 @@ public sealed class ScreenControlBar : MonoBehaviour
     private static readonly string[] Instruments = { "장구", "북", "징", "꽹과리" };
     private RectTransform root;
     private RectTransform hitPanel;
+    private DrumHeadIndicator headB, headA;
     private Text hitLabel;
     private static readonly string[] StrengthLabels = { "강", "중", "약" };
     private GameObject menu;
@@ -70,7 +71,7 @@ public sealed class ScreenControlBar : MonoBehaviour
         GameEventBus.OnHitSoundPlayed -= ShowHit;
         GameEventBus.OnInstrumentSelected -= ClearHitOnSelection;
         GameEventBus.OnSessionRunningChanged -= ClearHitOnStop;
-        hitPanel.gameObject.SetActive(false);
+        ClearHit();
         if (menu != null) menu.SetActive(false);
         if (developmentNotice != null) developmentNotice.SetActive(false);
         if (root != null) root.gameObject.SetActive(false);
@@ -138,14 +139,16 @@ public sealed class ScreenControlBar : MonoBehaviour
         hitPanel = Rect("LastHit", root);
         hitPanel.anchorMin = hitPanel.anchorMax = hitPanel.pivot = Vector2.up;
         hitPanel.anchoredPosition = new Vector2(16, -16);
-        hitPanel.sizeDelta = new Vector2(144, 48);
+        hitPanel.sizeDelta = new Vector2(152, 122);
         Image hitBackground = hitPanel.gameObject.AddComponent<Image>();
         hitBackground.color = new Color32(18, 27, 39, 228);
         hitBackground.raycastTarget = false;
+        headB = BuildHeadIndicator("B", -35);
+        headA = BuildHeadIndicator("A", 35);
         RectTransform hitText = Rect("Label", hitPanel);
-        Stretch(hitText);
-        hitLabel = Label(hitText, "", 24);
-        hitPanel.gameObject.SetActive(false);
+        hitText.anchoredPosition = new Vector2(0, -43);
+        hitText.sizeDelta = new Vector2(144, 30);
+        hitLabel = Label(hitText, "", 20);
 
         RectTransform bar = Rect("BottomBar", root);
         bar.anchorMin = Vector2.zero;
@@ -209,28 +212,51 @@ public sealed class ScreenControlBar : MonoBehaviour
         }
     }
 
-    private void ShowHit(string region, int strength)
+    private DrumHeadIndicator BuildHeadIndicator(string side, float x)
     {
-        string syllable = region switch
-        {
-            "janggu_head_a_inner" => "덕",
-            "janggu_head_a_outer" => "더",
-            "janggu_head_b_inner" => "쿵",
-            "janggu_head_b_outer" => "구",
-            "buk_head_a_inner" or "buk_head_b_inner" => "둥",
-            "buk_head_a_outer" or "buk_head_b_outer" => "두",
-            _ => null
-        };
-        if (syllable == null || strength < 0 || strength >= StrengthLabels.Length) return;
-        hitLabel.text = $"{syllable} · {StrengthLabels[strength]}";
-        hitPanel.gameObject.SetActive(true);
+        RectTransform disk = Rect("Head" + side, hitPanel);
+        disk.sizeDelta = new Vector2(54, 54);
+        disk.anchoredPosition = new Vector2(x, 25);
+        var indicator = disk.gameObject.AddComponent<DrumHeadIndicator>();
+        indicator.raycastTarget = false;
+        RectTransform caption = Rect("HeadLabel", disk);
+        caption.sizeDelta = new Vector2(60, 24);
+        caption.anchoredPosition = new Vector2(0, -39);
+        Label(caption, side + "면", 16);
+        return indicator;
     }
 
-    private void ClearHitOnSelection(InstrumentType _) => hitPanel.gameObject.SetActive(false);
+    private void ShowHit(string region, int strength)
+    {
+        var (head, inner, syllable) = region switch
+        {
+            "janggu_head_a_inner" => (headA, true, "덕"),
+            "janggu_head_a_outer" => (headA, false, "더"),
+            "janggu_head_b_inner" => (headB, true, "쿵"),
+            "janggu_head_b_outer" => (headB, false, "구"),
+            "buk_head_a_inner" => (headA, true, "둥"),
+            "buk_head_a_outer" => (headA, false, "두"),
+            "buk_head_b_inner" => (headB, true, "둥"),
+            "buk_head_b_outer" => (headB, false, "두"),
+            _ => (null, false, (string)null)
+        };
+        if (head == null || strength < 0 || strength >= StrengthLabels.Length) return;
+        head.Flash(inner);
+        hitLabel.text = $"{syllable} · {StrengthLabels[strength]}";
+    }
+
+    private void ClearHit()
+    {
+        headA.Clear();
+        headB.Clear();
+        hitLabel.text = "";
+    }
+
+    private void ClearHitOnSelection(InstrumentType _) => ClearHit();
 
     private void ClearHitOnStop(bool running)
     {
-        if (!running) hitPanel.gameObject.SetActive(false);
+        if (!running) ClearHit();
     }
 
     private void BuildDevelopmentNotice()
