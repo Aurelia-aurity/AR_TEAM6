@@ -27,10 +27,57 @@ internal sealed class InstrumentSoundProfileEditor : Editor
     private bool outerPreview;
     private GUIStyle columnHeading;
     private double previewEnd;
+    private float previousOuterVolume;
+    private Vector2 previousOuterPitches;
+    private float[] previousGains;
+    private float[] previousPitches;
+
+    private void BeginTuningEdit()
+    {
+        serializedObject.Update();
+        var profile = (InstrumentSoundProfile)target;
+        previousOuterVolume = profile.OuterVolume;
+        previousOuterPitches = new Vector2(profile.GetOuterPitchMultiplier(0),
+            profile.GetOuterPitchMultiplier(profile.SecondarySampleOffset));
+        if (previousGains == null || previousGains.Length != profile.NumberOfSamples)
+        {
+            previousGains = new float[profile.NumberOfSamples];
+            previousPitches = new float[profile.NumberOfSamples];
+        }
+        for (int sample = 0; sample < profile.NumberOfSamples; sample++)
+        {
+            previousGains[sample] = profile.GetGain(sample);
+            previousPitches[sample] = profile.GetPitch(sample);
+        }
+    }
+
+    private bool ApplyTuningChanges()
+    {
+        if (!serializedObject.ApplyModifiedProperties()) return false;
+        if (ScenePreview == null) return true;
+        var profile = (InstrumentSoundProfile)target;
+        // Untouched session values may be older than edits made through the saved profile's Tuning window.
+        if (!previousOuterVolume.Equals(profile.OuterVolume))
+            ScenePreview.SetOuterVolume(profile.OuterVolume);
+        if (!previousOuterPitches.x.Equals(profile.GetOuterPitchMultiplier(0)))
+            ScenePreview.SetOuterPitchMultiplier(0, profile.GetOuterPitchMultiplier(0));
+        if (profile.SecondarySampleOffset > 0
+            && !previousOuterPitches.y.Equals(profile.GetOuterPitchMultiplier(profile.SecondarySampleOffset)))
+            ScenePreview.SetOuterPitchMultiplier(profile.SecondarySampleOffset,
+                profile.GetOuterPitchMultiplier(profile.SecondarySampleOffset));
+        for (int sample = 0; sample < profile.NumberOfSamples; sample++)
+        {
+            if (!previousGains[sample].Equals(profile.GetGain(sample)))
+                ScenePreview.SetGain(sample, profile.GetGain(sample));
+            if (!previousPitches[sample].Equals(profile.GetPitch(sample)))
+                ScenePreview.SetPitch(sample, profile.GetPitch(sample));
+        }
+        return true;
+    }
 
     public override void OnInspectorGUI()
     {
-        serializedObject.Update();
+        BeginTuningEdit();
         var profile = (InstrumentSoundProfile)target;
         EditorGUILayout.Slider(serializedObject.FindProperty("outerVolume"), 0f, 1f,
             new GUIContent("Outer 음량 배수", "Inner 대비 Outer의 음량입니다. A/B 양면에 공통 적용됩니다."));
@@ -66,13 +113,8 @@ internal sealed class InstrumentSoundProfileEditor : Editor
         int sampleToPlay = DrawSampleSettings("덕(A)", "deokVolumes", "deokPitches", 0);
         int kungToPlay = DrawSampleSettings("쿵(B)", "kungVolumes", "kungPitches", Strengths.Length);
 
-        if (serializedObject.ApplyModifiedProperties() && Application.isPlaying && ScenePreview != null)
+        if (ApplyTuningChanges() && Application.isPlaying && ScenePreview != null)
         {
-            ScenePreview.SetOuterVolume(profile.OuterVolume);
-            ScenePreview.SetOuterPitchMultiplier(0, profile.GetOuterPitchMultiplier(0));
-            if (profile.SecondarySampleOffset > 0)
-                ScenePreview.SetOuterPitchMultiplier(profile.SecondarySampleOffset,
-                    profile.GetOuterPitchMultiplier(profile.SecondarySampleOffset));
             foreach (var controls in FindObjectsByType<JangguAudioPreviewControls>())
             {
                 controls.RefreshFromInspector(ScenePreview as JangguAudioPreview);
@@ -166,13 +208,8 @@ internal sealed class InstrumentSoundProfileEditor : Editor
     {
         EditorGUILayout.LabelField("좌고 · A/B 공통 음원", EditorStyles.boldLabel);
         int selected = DrawSampleSettings("좌고", "volumes", "pitches", 0);
-        if (serializedObject.ApplyModifiedProperties() && ScenePreview != null)
+        if (ApplyTuningChanges() && ScenePreview != null)
         {
-            ScenePreview.SetOuterVolume(profile.OuterVolume);
-            ScenePreview.SetOuterPitchMultiplier(0, profile.GetOuterPitchMultiplier(0));
-            if (profile.SecondarySampleOffset > 0)
-                ScenePreview.SetOuterPitchMultiplier(profile.SecondarySampleOffset,
-                    profile.GetOuterPitchMultiplier(profile.SecondarySampleOffset));
             foreach (var controls in FindObjectsByType<BukAudioPreviewControls>())
                 controls.RefreshFromInspector(ScenePreview);
         }
