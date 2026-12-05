@@ -12,6 +12,8 @@ public class InstrumentSamplePlayer : MonoBehaviour
     private InstrumentSoundProfile sessionProfile;
     private int editedGains;
     private int editedPitches;
+    private bool editedOuterVolume;
+    private int editedOuterPitches;
 
     public bool KeepSessionTuning { get; set; }
     public InstrumentSoundProfile SavedProfile => profile;
@@ -134,17 +136,35 @@ public class InstrumentSamplePlayer : MonoBehaviour
         }
     }
 
+    public void SetOuterVolume(float value)
+    {
+        if (sessionProfile == null) return;
+        sessionProfile.SetOuterVolume(value);
+        editedOuterVolume = true;
+    }
+
+    public void SetOuterPitchMultiplier(int sample, float value)
+    {
+        if (sessionProfile == null) return;
+        sessionProfile.SetOuterPitchMultiplier(sample, value);
+        editedOuterPitches |= 1 << sample;
+    }
+
     public bool SaveSessionTuning()
     {
         if (!KeepSessionTuning || sessionProfile == null || profile == null ||
-            (editedGains | editedPitches) == 0)
+            ((editedGains | editedPitches | editedOuterPitches) == 0 && !editedOuterVolume))
         {
             return false;
         }
 
+        if (editedOuterVolume) profile.SetOuterVolume(sessionProfile.OuterVolume);
+
         for (int sample = 0; sample < Profile.NumberOfSamples; sample++)
         {
             int mask = 1 << sample;
+            if ((editedOuterPitches & mask) != 0)
+                profile.SetOuterPitchMultiplier(sample, sessionProfile.GetOuterPitchMultiplier(sample));
             if ((editedGains & mask) != 0)
             {
                 profile.SetGain(sample, sessionProfile.GetGain(sample));
@@ -168,6 +188,17 @@ public class InstrumentSamplePlayer : MonoBehaviour
     {
         AudioClip clip = Profile?.GetSample(sample);
         Play(primarySource, clip, GetGain(sample), GetPitch(sample));
+    }
+
+    public void PlayInnerSample(int sample) => PlayRegionSample(sample, false);
+    public void PlayOuterSample(int sample) => PlayRegionSample(sample, true);
+
+    public void PlayRegionSample(int sample, bool outer)
+    {
+        if (Profile == null) return;
+        Stop();
+        Play(sample >= StrengthCount ? secondarySource : primarySource, Profile.GetSample(sample),
+            Profile.GetRegionGain(sample, outer), Profile.GetPlaybackPitch(sample, outer));
     }
 
     public void PlayPair(int selection)

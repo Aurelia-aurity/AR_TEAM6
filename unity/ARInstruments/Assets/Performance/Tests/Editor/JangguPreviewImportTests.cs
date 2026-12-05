@@ -19,9 +19,8 @@ public sealed class JangguPreviewImportTests
     [SetUp]
     public void SetUp()
     {
-        editorType = AppDomain.CurrentDomain.GetAssemblies()
-            .Select(assembly => assembly.GetType("InstrumentSoundProfileEditor"))
-            .First(type => type != null);
+        editorType = TypeCache.GetTypesDerivedFrom<Editor>()
+            .Single(type => type.FullName == "InstrumentSoundProfileEditor");
         profile = ScriptableObject.CreateInstance<JangguSoundProfile>();
         editor = Editor.CreateEditor(profile, editorType);
         platform = BuildPipeline.GetBuildTargetGroup(EditorUserBuildSettings.activeBuildTarget);

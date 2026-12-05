@@ -887,7 +887,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: ARInstruments.Performance::InstrumentAudioController
   jangguProfile: {fileID: 11400000, guid: 5ac6474f567b4921acc61eab7473d597, type: 2}
-  bukProfile: {fileID: 0}
+  bukProfile: {fileID: 11400000, guid: ad45262f1c3c4c339a720abec4a2ac72, type: 2}
   primarySource: {fileID: 1696956665}
   secondarySource: {fileID: 1342456115}
 --- !u!114 &1116996910

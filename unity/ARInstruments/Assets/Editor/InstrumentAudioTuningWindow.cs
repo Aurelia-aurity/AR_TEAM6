@@ -23,7 +23,7 @@ internal sealed class InstrumentAudioTuningWindow : EditorWindow
             return;
         }
 
-        foreach (var preview in FindObjectsByType<InstrumentSamplePlayer>(FindObjectsSortMode.None))
+        foreach (var preview in FindObjectsByType<InstrumentSamplePlayer>())
         {
             if (preview.SaveSessionTuning())
             {
@@ -49,7 +49,7 @@ internal sealed class InstrumentAudioTuningWindow : EditorWindow
 
     private void OnEnable()
     {
-        minSize = new Vector2(500, 380);
+        minSize = new Vector2(680, 380);
         if (profile == null)
         {
             profile = AssetDatabase.LoadAssetAtPath<InstrumentSoundProfile>(DefaultProfilePath);

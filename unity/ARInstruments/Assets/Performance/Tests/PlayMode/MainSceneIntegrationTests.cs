@@ -140,14 +140,16 @@ public sealed class MainSceneIntegrationTests
         Assert.That(hits[0].InstrumentId, Is.EqualTo("buk_head_a_inner"));
         Assert.That(hits[0].MalletId, Is.EqualTo(0));
         var profiles = new UnityEditor.SerializedObject(audioController);
-        Assert.That(profiles.FindProperty("bukProfile").objectReferenceValue, Is.Null);
-        var jangguProfile = (JangguSoundProfile)profiles.FindProperty("jangguProfile").objectReferenceValue;
-        int sample = jangguProfile.SecondarySampleOffset + InstrumentSoundBinding.GetStrengthIndex(hits[0].HitForce);
-        float fallbackPitch = Mathf.Clamp(jangguProfile.GetPitch(sample) * .78f,
-            InstrumentSoundProfile.MinPitch, InstrumentSoundProfile.MaxPitch);
+        var bukProfile = (BukSoundProfile)profiles.FindProperty("bukProfile").objectReferenceValue;
+        Assert.That(bukProfile, Is.Not.Null, "Main must bind a dedicated Buk profile.");
+        Assert.That(bukProfile, Is.SameAs(UnityEditor.AssetDatabase.LoadAssetAtPath<BukSoundProfile>(
+            "Assets/Performance/Audio/BukSoundProfile.asset")));
+        int sample = InstrumentSoundBinding.GetStrengthIndex(hits[0].HitForce);
+        Assert.That(bukProfile.GetSample(sample), Is.Not.Null, "The detected strength must have a Buk sample.");
+        float expectedPitch = bukProfile.GetPlaybackPitch(sample);
         var voices = audioController.GetComponentsInChildren<AudioSource>().Where(source => source.isPlaying).ToArray();
-        Assert.That(voices, Has.Length.EqualTo(1), "One fallback voice must play for the Buk hit.");
-        Assert.That(voices[0].pitch, Is.EqualTo(fallbackPitch).Within(.001f));
+        Assert.That(voices, Has.Length.EqualTo(1), "One Buk voice must play for a single Buk hit.");
+        Assert.That(voices[0].pitch, Is.EqualTo(expectedPitch).Within(.001f));
     }
 
     [UnityTest]

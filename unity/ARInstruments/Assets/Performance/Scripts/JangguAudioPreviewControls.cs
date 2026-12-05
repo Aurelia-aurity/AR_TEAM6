@@ -48,6 +48,8 @@ public sealed class JangguAudioPreviewControls : MonoBehaviour
             return;
         }
 
+        GetComponent<InstrumentRegionPreviewControls>()?.RefreshFromInspector(changedPreview);
+
         for (int index = 0; index < JangguSoundProfile.SampleCount; index++)
         {
             RefreshGain(index);

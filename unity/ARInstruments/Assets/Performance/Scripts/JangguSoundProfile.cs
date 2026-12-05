@@ -16,6 +16,8 @@ public sealed class JangguSoundProfile : InstrumentSoundProfile
 
     public static int GetStrengthIndex(float normalizedForce) => InstrumentSoundBinding.GetStrengthIndex(normalizedForce);
 
+    protected override int GetOuterPitchIndex(int sample) => sample < StrengthCount ? 0 : 1;
+
     public override int NumberOfSamples => SampleCount;
     public override int SecondarySampleOffset => StrengthCount;
     public override AudioClip GetReference(int strength) => GetDeong(strength);

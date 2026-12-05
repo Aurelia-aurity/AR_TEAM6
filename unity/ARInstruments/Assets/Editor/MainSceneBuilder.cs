@@ -281,6 +281,9 @@ public static class MainSceneBuilder
         var audioController = perfObj.AddComponent<InstrumentAudioController>();
         var audioSo = new SerializedObject(audioController);
         audioSo.FindProperty("jangguProfile").objectReferenceValue = soundProfile;
+        var bukProfile = AssetDatabase.LoadAssetAtPath<BukSoundProfile>("Assets/Performance/Audio/BukSoundProfile.asset");
+        if (bukProfile == null) throw new InvalidOperationException("BukSoundProfile.asset is missing.");
+        audioSo.FindProperty("bukProfile").objectReferenceValue = bukProfile;
         audioSo.FindProperty("primarySource").objectReferenceValue = primarySource;
         audioSo.FindProperty("secondarySource").objectReferenceValue = secondarySource;
         audioSo.ApplyModifiedPropertiesWithoutUndo();
