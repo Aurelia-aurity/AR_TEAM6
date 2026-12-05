@@ -2,7 +2,7 @@ using System;
 
 public sealed class InstrumentPeakLimiter
 {
-    public const float Ceiling = 0.95f;
+    public const float Ceiling = 0.98f;
     private const float ReleaseSeconds = 0.05f;
     private float gain = 1f;
 
