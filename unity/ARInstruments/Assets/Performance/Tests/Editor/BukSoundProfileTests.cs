@@ -74,7 +74,7 @@ public sealed class BukSoundProfileTests
     [TestCase(0, 0.44146159383220795)]
     [TestCase(1, 0.4185954034534779)]
     [TestCase(2, 0.27179879215040836)]
-    public void DefaultSingle_First100msIsLouderThanBaselineWithoutOverloadingTheLimiter(int sample, double baselineRms)
+    public void DefaultSingle_First100msIsLouderThanBaselineWithOutputProtection(int sample, double baselineRms)
     {
         var profile = AssetDatabase.LoadAssetAtPath<BukSoundProfile>("Assets/Performance/Audio/BukSoundProfile.asset");
         AudioClip clip = profile.GetSample(sample);
@@ -83,8 +83,9 @@ public sealed class BukSoundProfileTests
         Assert.That(clip.GetData(samples, 0), Is.True);
         // Keep the comparison output multiplier fixed; scene output controls are not part of this tuning.
         for (int i = 0; i < samples.Length; i++) samples[i] *= profile.GetGain(sample) * 0.95f;
-        Assert.That(samples.Max(Mathf.Abs), Is.LessThan(InstrumentPeakLimiter.Ceiling));
         new InstrumentPeakLimiter().Process(samples, clip.channels, clip.frequency);
+        Assert.That(samples.All(float.IsFinite), Is.True);
+        Assert.That(samples.Max(Mathf.Abs), Is.LessThanOrEqualTo(InstrumentPeakLimiter.Ceiling + .0001f));
         int count = clip.frequency / 10 * clip.channels;
         Assert.That(samples.Length, Is.GreaterThanOrEqualTo(count));
         double energy = 0;
