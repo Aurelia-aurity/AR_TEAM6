@@ -104,15 +104,30 @@ public sealed class BukAudioPreviewControlsTests
     }
 
     [UnityTest]
-    public IEnumerator ProjectTuning_ActualListenerOutputStaysWithinCeiling()
+    public IEnumerator ProjectTuning_ActualListenerOutputStaysWithinCeiling() => CheckOutput("Buk");
+
+    [UnityTest]
+    public IEnumerator JangguProjectTuning_ActualListenerOutputStaysWithinCeiling() => CheckOutput("Janggu");
+
+    private static IEnumerator CheckOutput(string instrument)
     {
-        yield return Load();
-        var player = Find<InstrumentSamplePlayer>("Buk Audio Preview");
-        Assert.That(player.GetComponent<InstrumentOutputLimiter>().enabled, Is.True);
-        float[] expectedGains = { 1.83f, 1.85f, 1.80f };
-        for (int sample = 0; sample < 3; sample++)
+        string path = $"Assets/Performance/Scenes/{instrument}AudioPreview.unity";
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode(path, new LoadSceneParameters(LoadSceneMode.Additive));
+        yield return null;
+        var player = FindInScene<InstrumentSamplePlayer>(SceneManager.GetSceneByPath(path), instrument + " Audio Preview");
+        var listeners = Object.FindObjectsByType<AudioListener>()
+            .Where(listener => listener.isActiveAndEnabled).ToArray();
+        Assert.That(listeners, Is.Not.Empty);
+        foreach (var listener in listeners)
         {
-            Assert.That(player.GetGain(sample), Is.EqualTo(expectedGains[sample]));
+            var limiter = listener.GetComponent<InstrumentOutputLimiter>();
+            Assert.That(limiter, Is.Not.Null, listener.name);
+            Assert.That(limiter.enabled, Is.True, listener.name);
+        }
+        for (int sample = 0; sample < player.Profile.NumberOfSamples; sample++)
+        {
+            Assert.That(player.GetGain(sample), Is.EqualTo(player.SavedProfile.GetGain(sample)));
+            Assert.That(player.GetPitch(sample), Is.EqualTo(player.SavedProfile.GetPitch(sample)));
             player.Stop();
             player.PlaySample(sample);
             yield return AssertOutputBounded("single " + sample, 0.4f);
