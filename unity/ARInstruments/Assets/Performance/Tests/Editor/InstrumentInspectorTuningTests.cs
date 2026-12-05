@@ -16,8 +16,8 @@ public sealed class InstrumentInspectorTuningTests
     public IEnumerator MixedWindowAndInspectorEdits_PreserveOnlyTouchedFields()
     {
         yield return new EnterPlayMode();
-        var editorType = AppDomain.CurrentDomain.GetAssemblies()
-            .Select(assembly => assembly.GetType("InstrumentSoundProfileEditor")).First(type => type != null);
+        var editorType = TypeCache.GetTypesDerivedFrom<Editor>()
+            .Single(type => type.FullName == "InstrumentSoundProfileEditor");
         foreach (bool janggu in new[] { false, true })
         {
             // No Outer edit, volume only, A pitch only, and (for Janggu) B pitch only.

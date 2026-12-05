@@ -89,8 +89,8 @@ public sealed class BukSoundProfileTests
     public void ActualEditorMix_AllBukPairsStayWithinOutputCeiling(float gain)
     {
         var profile = AssetDatabase.LoadAssetAtPath<BukSoundProfile>("Assets/Performance/Audio/BukSoundProfile.asset");
-        var type = System.AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("InstrumentSoundProfileEditor"))
-            .First(t => t != null);
+        var type = TypeCache.GetTypesDerivedFrom<Editor>()
+            .Single(type => type.FullName == "InstrumentSoundProfileEditor");
         Editor editor = Editor.CreateEditor(profile, type);
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         try
