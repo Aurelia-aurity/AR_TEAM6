@@ -62,6 +62,32 @@ public sealed class HitDetectionCoreTests
         }
     }
 
+    [TestCase(true, 0)]
+    [TestCase(false, 1)]
+    public void RecoverySpeedLimit_CanBeDisabledAndRestored(bool limited, int expectedHits)
+    {
+        var settings = new HitDetectionSettings();
+        JsonUtility.FromJsonOverwrite("{\"maxRecoverySpeed\":2,\"limitRecoverySpeed\":" + limited.ToString().ToLowerInvariant() + "}", settings);
+        var restored = JsonUtility.FromJson<HitDetectionSettings>(JsonUtility.ToJson(settings));
+        restored.ApplyTo(core);
+        Sample(.2f, 0);
+        Sample(0, 5, confidence: 0);
+        Sample(-.05f, 50);
+        Assert.That(hits, Has.Count.EqualTo(expectedHits));
+
+        JsonUtility.FromJsonOverwrite("{\"limitRecoverySpeed\":true}", restored);
+        restored.ApplyTo(core);
+        Assert.That(core.MaxRecoverySpeed, Is.EqualTo(2f), "Disabling the limit must preserve the configured speed.");
+    }
+
+    [Test]
+    public void SceneSettings_MissingSpeedToggleKeepsExistingLimit()
+    {
+        var settings = JsonUtility.FromJson<HitDetectionSettings>("{\"maxRecoverySpeed\":3}");
+        settings.ApplyTo(core);
+        Assert.That(core.MaxRecoverySpeed, Is.EqualTo(3f));
+    }
+
     [Test]
     public void CrossingRotatedSurface_ReportsWorldContactAndNormalizedStrength()
     {

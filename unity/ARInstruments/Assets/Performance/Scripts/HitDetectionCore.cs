@@ -40,6 +40,7 @@ public sealed class HitDetectionSettings
     [SerializeField, Min(0f)] private double trackingRecoveryWindowMs = 200;
     [SerializeField, Tooltip("Disable for unlimited recovery distance.")] private bool limitRecoveryDistance;
     [SerializeField, Min(0f)] private float maxRecoveryDistance = .5f;
+    [SerializeField, Tooltip("Disable for unlimited recovery speed.")] private bool limitRecoverySpeed = true;
     [SerializeField, Min(0f)] private float maxRecoverySpeed;
     [SerializeField] private bool useSwingSpeedMagnitude;
 
@@ -67,7 +68,10 @@ public sealed class HitDetectionSettings
         core.PeakVelocityWindowMs = peakVelocityWindowMs;
         core.TrackingRecoveryWindowMs = limitTrackingRecoveryWindow ? trackingRecoveryWindowMs : double.PositiveInfinity;
         core.MaxRecoveryDistance = limitRecoveryDistance ? maxRecoveryDistance : float.PositiveInfinity;
-        core.MaxRecoverySpeed = maxRecoverySpeed;
+        if (limitRecoverySpeed)
+            core.MaxRecoverySpeed = maxRecoverySpeed;
+        else
+            core.MaxRecoverySpeed = float.PositiveInfinity;
         core.UseSwingSpeedMagnitude = useSwingSpeedMagnitude;
     }
 }
@@ -354,7 +358,7 @@ public sealed class HitDetectionCore : IDisposable
         if (double.IsNaN(TrackingRecoveryWindowMs) || elapsedMs <= 0.0
             || elapsedMs > TrackingRecoveryWindowMs
             || float.IsNaN(MaxRecoveryDistance) || MaxRecoveryDistance <= 0f
-            || !IsFinite(MaxRecoverySpeed) || MaxRecoverySpeed <= 0f)
+            || float.IsNaN(MaxRecoverySpeed) || MaxRecoverySpeed <= 0f)
             return false;
 
         float distance = Vector3.Distance(previous.Position, current.Position);

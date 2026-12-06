@@ -56,6 +56,7 @@ MonoBehaviour:
     trackingRecoveryWindowMs: 200
     limitRecoveryDistance: 0
     maxRecoveryDistance: 0.5
+    limitRecoverySpeed: 1
     maxRecoverySpeed: 10
     useSwingSpeedMagnitude: 1
 --- !u!114 &951146289

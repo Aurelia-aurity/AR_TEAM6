@@ -23,7 +23,7 @@
 
 프리뷰는 양쪽 안쪽 원판의 실제 메시 중심을 비교해 각 면의 바깥쪽을 구하고, 그쪽을 `HitSurface`의 +Z로 설정한다. 장구와 북은 A·B면의 X축 배치가 반대이므로 면 이름만으로 방향을 정하지 않는다. 타격 평면도 메시 두께의 바깥쪽 끝에 둔다.
 
-기본값은 JangguPlacementLive의 튜닝을 따른다. 피크 속도 유지 시간은 45ms, 최소 타격 간격은 0ms이며 전체 스윙 속도를 사용한다. 추적 복구 시간과 거리는 무제한이고 복구 속도 상한은 10이다.
+기본값은 JangguPlacementLive의 튜닝을 따른다. 피크 속도 유지 시간은 45ms, 최소 타격 간격은 0ms이며 전체 스윙 속도를 사용한다. 추적 복구 시간과 거리는 무제한이고 복구 속도 상한은 10m/s이다. 복구 속도 제한을 끄면 속도 상한 없이 복구하며, 입력한 값은 유지되고 입력란만 비활성화된다.
 
 씬별 조정은 JangguPlacementLive의 DrumPerformance 오브젝트에 있는 LiveDrumPerformance 컴포넌트에서 Hit Settings를 펼쳐 수행한다. 장구·북 타격 프리뷰도 각 프리뷰 컴포넌트에 같은 항목이 있다. 공용 프로필 에셋을 사용하지 않으며 씬을 저장해야 수정값이 유지된다. Live와 프리뷰에서는 Play 중 수정도 즉시 반영되지만, Play 중 변경은 종료 후 Unity의 일반 규칙에 따라 되돌아간다. Limit Tracking Recovery Window와 Limit Recovery Distance를 켜면 각각 시간·거리 제한을 적용한다. DrumPerformance에는 LiveDrumPerformance와 InstrumentAudioController를 함께 두며, CameraDisplay는 카메라 표시와 배치를 담당한다.
 

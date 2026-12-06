@@ -60,7 +60,10 @@ internal sealed class HitDetectionSettingsDrawer : PropertyDrawer
         var distanceLimit = settings.FindPropertyRelative("limitRecoveryDistance");
         using (new EditorGUI.DisabledScope(!distanceLimit.hasMultipleDifferentValues && !distanceLimit.boolValue))
             Field("maxRecoveryDistance", "복구 허용 거리 (cm)", "추적이 끊긴 동안 허용할 이동 거리입니다. 1 Unity 단위 = 1m 기준입니다.", 100f);
-        Field("maxRecoverySpeed", "복구 최대 속도 (m/s)", "복구한 경로의 속도가 너무 빠르면 잘못된 추적으로 보고 건너뜁니다.");
+        Field("limitRecoverySpeed", "복구 속도 제한", "끄면 복구 시 이동 속도에 제한을 두지 않습니다.");
+        var speedLimit = settings.FindPropertyRelative("limitRecoverySpeed");
+        using (new EditorGUI.DisabledScope(!speedLimit.hasMultipleDifferentValues && !speedLimit.boolValue))
+            Field("maxRecoverySpeed", "복구 최대 속도 (m/s)", "복구한 경로의 속도가 너무 빠르면 잘못된 추적으로 보고 건너뜁니다.");
         endY = y;
 
         void Header(string title)
