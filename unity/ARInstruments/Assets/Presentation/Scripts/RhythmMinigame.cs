@@ -176,3 +176,51 @@ public sealed class RhythmMinigameJudge
         CellJudged?.Invoke(cell, result);
     }
 }
+
+/// <summary>
+/// Synthesises the metronome as one mono track so a single scheduled play keeps every
+/// click sample-accurate. Clicks fall every <c>beatCells</c> cells, starting with
+/// <c>leadInBeats</c> count-in clicks; the click on the score's first cell is accented.
+/// </summary>
+public static class RhythmMinigameMetronome
+{
+    public const float ClickSeconds = 0.06f;
+    public const float AccentFrequency = 1600f;
+    public const float BeatFrequency = 1000f;
+    public const float BeatLevel = 0.75f;
+
+    public static int ClickCount(int cellCount, int beatCells, int leadInBeats) =>
+        leadInBeats + (cellCount + beatCells - 1) / beatCells;
+
+    public static float BeatSeconds(int beatCells, float cellDuration) => beatCells * cellDuration;
+
+    public static float[] Build(int sampleRate, int cellCount, int beatCells, int leadInBeats,
+        float cellDuration, float volume)
+    {
+        if (sampleRate <= 0) throw new ArgumentOutOfRangeException(nameof(sampleRate));
+        if (cellCount <= 0) throw new ArgumentOutOfRangeException(nameof(cellCount));
+        if (beatCells <= 0) throw new ArgumentOutOfRangeException(nameof(beatCells));
+        if (leadInBeats < 0) throw new ArgumentOutOfRangeException(nameof(leadInBeats));
+        if (!(cellDuration > 0f)) throw new ArgumentOutOfRangeException(nameof(cellDuration));
+
+        int clicks = ClickCount(cellCount, beatCells, leadInBeats);
+        double beat = BeatSeconds(beatCells, cellDuration);
+        int clickLength = (int)Math.Ceiling(ClickSeconds * sampleRate);
+        var samples = new float[(int)Math.Round((clicks - 1) * beat * sampleRate) + clickLength];
+        for (int click = 0; click < clicks; click++)
+        {
+            bool accent = click == leadInBeats;
+            double frequency = accent ? AccentFrequency : BeatFrequency;
+            float level = volume * (accent ? 1f : BeatLevel);
+            int offset = (int)Math.Round(click * beat * sampleRate);
+            for (int i = 0; i < clickLength && offset + i < samples.Length; i++)
+            {
+                double t = i / (double)sampleRate;
+                // 1 ms attack avoids a pop; the 12 ms decay keeps the click short and dry.
+                double envelope = Math.Min(1.0, t / 0.001) * Math.Exp(-t / 0.012);
+                samples[offset + i] = (float)(Math.Sin(2.0 * Math.PI * frequency * t) * envelope * level);
+            }
+        }
+        return samples;
+    }
+}

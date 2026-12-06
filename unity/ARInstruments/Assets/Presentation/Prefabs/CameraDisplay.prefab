@@ -55,8 +55,10 @@ MonoBehaviour:
   m_EditorClassIdentifier:
   viewport: {fileID: 3611587912969169582}
   cellDuration: 0.5
-  leadInBeats: 4
+  beatCells: 3
+  leadInBeats: 2
   pairWindow: 0.1
+  metronomeVolume: 0.6
 --- !u!224 &1014642148652763077
 RectTransform:
   m_ObjectHideFlags: 0
