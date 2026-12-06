@@ -5,10 +5,11 @@ using UnityEngine.UI;
 /// <summary>
 /// Shows the minigame score above the camera preview while the control bar's minigame
 /// is active. The cursor moves one cell every cellDuration and each written cell turns green or
-/// red as <see cref="RhythmMinigameJudge"/> settles it. A metronome clicks every
-/// <c>beatCells</c> cells, with <c>leadInBeats</c> count-in clicks before the first cell.
-/// The cursor and the judge run on the audio clock, delayed by the output latency, so
-/// the cursor moves when a click is heard rather than when it is mixed.
+/// red as <see cref="RhythmMinigameJudge"/> settles it. The score repeats until the game is
+/// stopped; each pass starts on a blank score and the previous pass's tally stays in the status.
+/// A metronome clicks every <c>beatCells</c> cells, with <c>leadInBeats</c> count-in clicks
+/// before the first cell. The cursor and the judge run on the audio clock, delayed by the
+/// output latency, so the cursor moves when a click is heard rather than when it is mixed.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class RhythmMinigameView : MonoBehaviour
@@ -49,16 +50,23 @@ public sealed class RhythmMinigameView : MonoBehaviour
     private Text status;
     private Font font;
     private Texture2D ringTexture;
+    private AudioSource countIn;
+    private AudioClip countInClip;
     private AudioSource metronome;
     private AudioClip metronomeClip;
     private readonly RhythmMinigameClock audioClock = new RhythmMinigameClock();
     private double clockOrigin;
     private float outputLatency;
+    private string instrumentName;
+    private int pass = -1;
+    private int passSuccesses;
+    private int lastPassSuccesses = -1;
 
     internal RhythmMinigameJudge Judge => judge;
     internal RectTransform Strip => strip;
     internal Text Title => title;
     internal Text Status => status;
+    internal AudioSource CountIn => countIn;
     internal AudioSource Metronome => metronome;
     internal RectTransform CursorRect => cursor;
     internal int VisibleCellCount => judge == null ? 0 : judge.CellCount;
@@ -79,11 +87,19 @@ public sealed class RhythmMinigameView : MonoBehaviour
         ringTexture = CreateRingTexture(128, 0.13f);
         headerTitle = viewport.parent.parent.Find("Header/Title")?.GetComponent<Text>();
         Build();
-        var speaker = new GameObject("Minigame Metronome");
+        countIn = AddSpeaker("Minigame Count-in");
+        metronome = AddSpeaker("Minigame Metronome");
+        metronome.loop = true;
+    }
+
+    private AudioSource AddSpeaker(string name)
+    {
+        var speaker = new GameObject(name);
         speaker.transform.SetParent(transform, false);
-        metronome = speaker.AddComponent<AudioSource>();
-        metronome.playOnAwake = false;
-        metronome.spatialBlend = 0f;
+        var source = speaker.AddComponent<AudioSource>();
+        source.playOnAwake = false;
+        source.spatialBlend = 0f;
+        return source;
     }
 
     private void OnEnable()
@@ -128,11 +144,17 @@ public sealed class RhythmMinigameView : MonoBehaviour
         float leadIn = leadInBeats * RhythmMinigameMetronome.BeatSeconds(beatCells, cellDuration);
         clockOrigin = SampleClock();
         outputLatency = EstimateOutputLatency();
-        // Game time 0 is now; the track and the first count-in click start after the scheduling delay.
+        // Game time 0 is now; the count-in starts after the scheduling delay and the looping pass after the count-in.
+        if (judge != null) judge.CellJudged -= Paint;
         judge = new RhythmMinigameJudge(score, ScheduleDelay + leadIn, cellDuration, pairWindow);
-        StartMetronome(score.Count, clockOrigin - audioClock.Shift + ScheduleDelay);
+        double dspStart = clockOrigin - audioClock.Shift + ScheduleDelay;
+        StartMetronome(score.Count, dspStart, dspStart + leadIn);
         judge.CellJudged += Paint;
-        title.text = instrument == ScreenInstrument.Buk ? "북" : "장구";
+        pass = -1;
+        passSuccesses = 0;
+        lastPassSuccesses = -1;
+        instrumentName = instrument == ScreenInstrument.Buk ? "북" : "장구";
+        title.text = instrumentName;
         EnsureCells(score.Count);
         for (int i = 0; i < cells.Count; i++)
         {
@@ -191,54 +213,94 @@ public sealed class RhythmMinigameView : MonoBehaviour
     {
         if (judge == null) return;
         judge.Advance(now);
-        int current = judge.CellAt(now);
-        bool showCursor = current >= 0 && current < judge.CellCount;
+        int step = judge.StepAt(now);
+        if (step >= 0) EnterPass(judge.PassOf(step));
+        bool showCursor = step >= 0;
         if (cursor.gameObject.activeSelf != showCursor) cursor.gameObject.SetActive(showCursor);
         if (showCursor)
         {
-            cursor.anchorMin = new Vector2(current / (float)judge.CellCount, 0f);
-            cursor.anchorMax = new Vector2((current + 1) / (float)judge.CellCount, 1f);
+            int cell = judge.CellOf(step);
+            cursor.anchorMin = new Vector2(cell / (float)judge.CellCount, 0f);
+            cursor.anchorMax = new Vector2((cell + 1) / (float)judge.CellCount, 1f);
         }
         string text;
-        if (current < 0)
+        if (step < 0)
         {
             float beat = RhythmMinigameMetronome.BeatSeconds(beatCells, cellDuration);
             int beats = Mathf.CeilToInt((judge.StartTime - now) / beat - 0.001f);
             text = "준비 " + Mathf.Clamp(beats, 1, Mathf.Max(1, leadInBeats));
         }
-        else if (judge.IsFinished)
-            text = $"완료 · 성공 {judge.SuccessCount} / {judge.TargetCount}";
         else
-            text = $"성공 {judge.SuccessCount} / {judge.TargetCount}";
+        {
+            text = $"성공 {passSuccesses} / {judge.TargetCount}";
+            if (lastPassSuccesses >= 0) text += $" · 지난 {lastPassSuccesses} / {judge.TargetCount}";
+        }
         if (status.text != text) status.text = text;
     }
 
-    private void StartMetronome(int cellCount, double dspStart)
+    // Clears the score when the cursor starts another pass; the finished pass's tally becomes "지난".
+    private void EnterPass(int next)
+    {
+        if (next <= pass) return;
+        lastPassSuccesses = pass < 0 ? -1 : next == pass + 1 ? passSuccesses : 0;
+        passSuccesses = 0;
+        pass = next;
+        for (int i = 0; i < judge.CellCount; i++) cells[i].Background.color = EmptyColor;
+        title.text = $"{instrumentName} · {pass + 1}회차";
+    }
+
+    private void StartMetronome(int cellCount, double countInStart, double passStart)
     {
         StopMetronome();
         if (metronome == null || metronomeVolume <= 0f) return;
         int rate = AudioSettings.outputSampleRate > 0 ? AudioSettings.outputSampleRate : 48000;
-        float[] samples = RhythmMinigameMetronome.Build(rate, cellCount, beatCells, leadInBeats, cellDuration, metronomeVolume);
-        metronomeClip = AudioClip.Create("Minigame Metronome", samples.Length, 1, rate, false);
-        metronomeClip.SetData(samples, 0);
+        if (leadInBeats > 0)
+        {
+            countInClip = CreateClip("Minigame Count-in", rate,
+                RhythmMinigameMetronome.BuildCountIn(rate, beatCells, leadInBeats, cellDuration, metronomeVolume));
+            countIn.clip = countInClip;
+            countIn.PlayScheduled(countInStart);
+        }
+        metronomeClip = CreateClip("Minigame Metronome", rate,
+            RhythmMinigameMetronome.BuildPass(rate, cellCount, beatCells, cellDuration, metronomeVolume));
         metronome.clip = metronomeClip;
-        metronome.PlayScheduled(dspStart);
+        metronome.loop = true;
+        metronome.PlayScheduled(passStart);
+    }
+
+    private static AudioClip CreateClip(string name, int rate, float[] samples)
+    {
+        AudioClip clip = AudioClip.Create(name, samples.Length, 1, rate, false);
+        clip.SetData(samples, 0);
+        return clip;
     }
 
     private void StopMetronome()
     {
-        if (metronome != null)
+        foreach (AudioSource source in new[] { countIn, metronome })
         {
-            metronome.Stop();
-            metronome.clip = null;
+            if (source == null) continue;
+            source.Stop();
+            source.clip = null;
         }
+        if (countInClip != null) Destroy(countInClip);
         if (metronomeClip != null) Destroy(metronomeClip);
+        countInClip = null;
         metronomeClip = null;
     }
 
-    private void Paint(int cell, MinigameCellResult result)
+    private void Paint(int step, MinigameCellResult result)
     {
-        cells[cell].Background.color = result == MinigameCellResult.Success ? SuccessColor : FailureColor;
+        int judgedPass = judge.PassOf(step);
+        EnterPass(judgedPass);
+        bool success = result == MinigameCellResult.Success;
+        if (judgedPass == pass)
+        {
+            cells[judge.CellOf(step)].Background.color = success ? SuccessColor : FailureColor;
+            if (success) passSuccesses++;
+        }
+        // A stroke that waited for its pair can settle just after the next pass began.
+        else if (judgedPass == pass - 1 && success) lastPassSuccesses++;
     }
 
     private void LateUpdate()
@@ -360,6 +422,8 @@ public sealed class RhythmMinigameView : MonoBehaviour
         text.fontSize = 16;
         text.color = InkColor;
         text.alignment = alignment;
+        // A long status may run into the other half of the row instead of wrapping out of sight.
+        text.horizontalOverflow = HorizontalWrapMode.Overflow;
         text.raycastTarget = false;
         return text;
     }

@@ -43,16 +43,21 @@ public sealed class RhythmMinigameTests
     }
 
     [Test]
-    public void CursorMovesOneCellPerHalfSecond()
+    public void CursorMovesOneCellPerHalfSecondAndWrapsAround()
     {
         var judge = new RhythmMinigameJudge(RhythmMinigameScores.Janggu, 10f);
-        Assert.AreEqual(-1, judge.CellAt(9.99f));
-        Assert.AreEqual(0, judge.CellAt(10f));
-        Assert.AreEqual(0, judge.CellAt(10.49f));
-        Assert.AreEqual(1, judge.CellAt(10.5f));
-        Assert.AreEqual(11, judge.CellAt(15.99f));
-        Assert.AreEqual(12, judge.CellAt(16f));
-        Assert.AreEqual(12, judge.CellAt(100f));
+        Assert.AreEqual(-1, judge.StepAt(9.99f));
+        Assert.AreEqual(0, judge.StepAt(10f));
+        Assert.AreEqual(0, judge.StepAt(10.49f));
+        Assert.AreEqual(1, judge.StepAt(10.5f));
+        Assert.AreEqual(11, judge.StepAt(15.99f));
+        int next = judge.StepAt(16f);
+        Assert.AreEqual(12, next);
+        Assert.AreEqual(0, judge.CellOf(next), "the score starts again");
+        Assert.AreEqual(1, judge.PassOf(next));
+        Assert.AreEqual(11, judge.CellOf(judge.StepAt(39.99f)));
+        Assert.AreEqual(0, judge.CellOf(judge.StepAt(40f)));
+        Assert.AreEqual(5, judge.PassOf(judge.StepAt(40f)));
     }
 
     [Test]
@@ -79,11 +84,9 @@ public sealed class RhythmMinigameTests
         judge.Hit(MinigameHead.JangguA, 4.2f);
         judge.Advance(4.4f);
         Assert.AreEqual(MinigameCellResult.Success, judge.ResultAt(8));
-        Assert.IsFalse(judge.IsFinished);
 
         judge.Advance(6f);
         Assert.AreEqual(MinigameCellResult.Failure, judge.ResultAt(9));
-        Assert.IsTrue(judge.IsFinished);
         Assert.AreEqual(5, judge.TargetCount);
         Assert.AreEqual(3, judge.SuccessCount);
         Assert.AreEqual(2, judge.FailureCount);
@@ -166,35 +169,73 @@ public sealed class RhythmMinigameTests
         Assert.AreEqual(MinigameCellResult.Success, judge.ResultAt(3));
         Assert.AreEqual(MinigameCellResult.Failure, judge.ResultAt(7));
         Assert.AreEqual(MinigameCellResult.Failure, judge.ResultAt(9));
-        Assert.IsTrue(judge.IsFinished);
         Assert.AreEqual(4, judge.TargetCount);
         Assert.AreEqual(2, judge.SuccessCount);
     }
 
     [Test]
-    public void MetronomeCountsInFourBeatsAndAccentsTheFirstBeatOfEachBar()
+    public void TheScoreRepeatsAndEveryPassIsJudgedAgain()
+    {
+        var judge = new RhythmMinigameJudge(RhythmMinigameScores.Buk, 0f);
+        var judged = new List<(int, MinigameCellResult)>();
+        judge.CellJudged += (step, result) => judged.Add((step, result));
+        judge.Hit(MinigameHead.Buk, 0.1f);
+        judge.Advance(6.2f);
+        Assert.AreEqual(MinigameCellResult.None, judge.ResultAt(12), "the second pass opens blank");
+
+        judge.Hit(MinigameHead.Buk, 6.3f);
+        Assert.AreEqual(MinigameCellResult.Success, judge.ResultAt(12));
+        Assert.AreEqual(MinigameCellResult.None, judge.ResultAt(0), "the new pass replaced the first in that cell");
+        judge.Hit(MinigameHead.Buk, 6.4f);
+        judge.Hit(MinigameHead.Buk, 7.6f);
+        judge.Advance(12f);
+        CollectionAssert.AreEqual(new[]
+        {
+            (0, MinigameCellResult.Success), (3, MinigameCellResult.Failure), (7, MinigameCellResult.Failure),
+            (9, MinigameCellResult.Failure), (12, MinigameCellResult.Success), (15, MinigameCellResult.Success),
+            (19, MinigameCellResult.Failure), (21, MinigameCellResult.Failure)
+        }, judged);
+        Assert.AreEqual(4, judge.TargetCount, "targets in one pass");
+        Assert.AreEqual(3, judge.SuccessCount);
+        Assert.AreEqual(5, judge.FailureCount);
+
+        var wrap = new RhythmMinigameJudge(new[] { R, K }, 0f);
+        wrap.Hit(MinigameHead.JangguB, 0.97f);
+        wrap.Advance(1.02f);
+        Assert.AreEqual(MinigameCellResult.None, wrap.ResultAt(1), "the next pass began while the stroke waits for a pair");
+        wrap.Advance(1.1f);
+        Assert.AreEqual(MinigameCellResult.Success, wrap.ResultAt(1), "the stroke counts in the pass it started in");
+        wrap.Hit(MinigameHead.JangguA, 1.6f);
+        wrap.Advance(2f);
+        Assert.AreEqual(MinigameCellResult.Failure, wrap.ResultAt(3));
+    }
+
+    [Test]
+    public void MetronomeCountsInFourBeatsThenLoopsOnePassWithTheFirstBeatAccented()
     {
         const int rate = 8000;
-        Assert.AreEqual(8, RhythmMinigameMetronome.ClickCount(12, 3, 4));
-        float[] track = RhythmMinigameMetronome.Build(rate, 12, 3, 4, 0.5f, 1f);
         int click = Mathf.CeilToInt(RhythmMinigameMetronome.ClickSeconds * rate);
-        Assert.AreEqual(Mathf.RoundToInt(7 * 1.5f * rate) + click, track.Length, "the last click ends the track");
+        Assert.AreEqual(4, RhythmMinigameMetronome.BeatsPerPass(12, 3));
 
-        float[] peaks = ClickPeaks(track, 8, rate, click);
-        for (int k = 0; k < 8; k++)
+        float[] countIn = RhythmMinigameMetronome.BuildCountIn(rate, 3, 4, 0.5f, 1f);
+        Assert.AreEqual(6 * rate, countIn.Length, "the count-in ends where the first pass starts");
+        AssertFirstClickAccented(ClickPeaks(countIn, 4, rate, click));
+
+        float[] pass = RhythmMinigameMetronome.BuildPass(rate, 12, 3, 0.5f, 1f);
+        Assert.AreEqual(6 * rate, pass.Length, "one pass is exactly twelve cells long, so the loop keeps time");
+        AssertFirstClickAccented(ClickPeaks(pass, 4, rate, click));
+
+        Assert.AreEqual(3 * rate, RhythmMinigameMetronome.BuildCountIn(rate, 3, 2, 0.5f, 1f).Length);
+    }
+
+    private static void AssertFirstClickAccented(float[] peaks)
+    {
+        for (int k = 0; k < peaks.Length; k++)
         {
-            bool accent = k == 0 || k == 4;
-            float level = accent ? 1f : RhythmMinigameMetronome.BeatLevel;
+            float level = k == 0 ? 1f : RhythmMinigameMetronome.BeatLevel;
             Assert.That(peaks[k], Is.InRange(0.6f * level, level), $"click {k} level");
-            if (!accent) Assert.Greater(Mathf.Min(peaks[0], peaks[4]), peaks[k],
-                "the first count-in beat and the first cell are accented");
+            if (k > 0) Assert.Greater(peaks[0], peaks[k], "the first beat is accented");
         }
-
-        float[] shortCountIn = RhythmMinigameMetronome.Build(rate, 12, 3, 2, 0.5f, 1f);
-        float[] shortPeaks = ClickPeaks(shortCountIn, 6, rate, click);
-        Assert.Greater(shortPeaks[0], shortPeaks[1], "the very first click is always high");
-        Assert.Greater(shortPeaks[2], shortPeaks[1], "the first cell is high");
-        Assert.Greater(shortPeaks[2], shortPeaks[3]);
     }
 
     private static float[] ClickPeaks(float[] track, int clicks, int rate, int click)
@@ -323,9 +364,13 @@ public sealed class RhythmMinigameTests
         Assert.AreEqual("준비 3", view.Status.text);
         view.Tick(start - 1.4f);
         Assert.AreEqual("준비 1", view.Status.text);
-        AudioClip click = view.Metronome.clip;
-        Assert.IsNotNull(click, "the metronome is scheduled with the game");
-        Assert.AreEqual(7 * 1.5f + RhythmMinigameMetronome.ClickSeconds, click.length, 0.01f);
+        AudioClip countIn = view.CountIn.clip;
+        AudioClip pass = view.Metronome.clip;
+        Assert.IsNotNull(countIn, "the count-in is scheduled with the game");
+        Assert.IsNotNull(pass, "the metronome is scheduled with the game");
+        Assert.AreEqual(6f, countIn.length, 0.001f, "four beats");
+        Assert.AreEqual(6f, pass.length, 0.001f, "one pass of twelve cells");
+        Assert.IsTrue(view.Metronome.loop, "the metronome repeats with the score");
         Assert.IsFalse(view.CursorRect.gameObject.activeSelf);
 
         Canvas.ForceUpdateCanvases();
@@ -357,6 +402,7 @@ public sealed class RhythmMinigameTests
         Assert.IsTrue(view.CursorRect.gameObject.activeSelf);
         Assert.AreEqual(0f, view.CursorRect.anchorMin.x, 1e-4f);
         Assert.AreEqual(RhythmMinigameView.SuccessColor, view.CellBackground(0).color);
+        Assert.AreEqual("장구 · 1회차", view.Title.text);
         Assert.AreEqual("성공 1 / 5", view.Status.text);
 
         Publish("janggu_head_a_inner", start + 1.6f, view);
@@ -365,17 +411,33 @@ public sealed class RhythmMinigameTests
         Assert.AreEqual(RhythmMinigameView.FailureColor, view.CellBackground(3).color);
         Assert.AreEqual(RhythmMinigameView.EmptyColor, view.CellBackground(1).color, "rests stay blank");
 
-        view.Tick(start + 6.1f);
-        Assert.IsFalse(view.CursorRect.gameObject.activeSelf);
-        Assert.AreEqual("완료 · 성공 1 / 5", view.Status.text);
+        view.Tick(start + 5.9f);
+        Assert.AreEqual(11f / 12f, view.CursorRect.anchorMin.x, 1e-4f);
         Assert.AreEqual(RhythmMinigameView.FailureColor, view.CellBackground(9).color);
+
+        view.Tick(start + 6.1f);
+        Assert.IsTrue(view.CursorRect.gameObject.activeSelf, "the score repeats");
+        Assert.AreEqual(0f, view.CursorRect.anchorMin.x, 1e-4f);
+        Assert.AreEqual("장구 · 2회차", view.Title.text);
+        Assert.AreEqual("성공 0 / 5 · 지난 1 / 5", view.Status.text);
+        for (int i = 0; i < score.Count; i++)
+            Assert.AreEqual(RhythmMinigameView.EmptyColor, view.CellBackground(i).color, $"cell {i + 1} starts the pass blank");
+        Publish("janggu_head_b_inner", start + 6.12f, view);
+        Publish("janggu_head_a_outer", start + 6.15f, view);
+        Assert.AreEqual(RhythmMinigameView.SuccessColor, view.CellBackground(0).color);
+        Assert.AreEqual("성공 1 / 5 · 지난 1 / 5", view.Status.text);
+        view.Tick(start + 12.2f);
+        Assert.AreEqual("장구 · 3회차", view.Title.text);
+        Assert.AreEqual("성공 0 / 5 · 지난 1 / 5", view.Status.text);
+        Assert.AreEqual(RhythmMinigameView.EmptyColor, view.CellBackground(0).color);
 
         button.onClick.Invoke();
         Assert.IsFalse(view.Strip.gameObject.activeSelf);
         Assert.AreEqual("미니게임", label.text);
+        Assert.IsNull(view.CountIn.clip, "closing the game stops the count-in");
         Assert.IsNull(view.Metronome.clip, "closing the game stops the metronome");
         yield return null;
-        Assert.IsTrue(click == null, "the click track is released");
+        Assert.IsTrue(countIn == null && pass == null, "the click tracks are released");
 
         bar.State.SelectInstrument(ScreenInstrument.Buk);
         button.onClick.Invoke();
