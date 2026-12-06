@@ -4,6 +4,7 @@ using UnityEngine.UI;
 public sealed class DrumHitSideDisplay : MonoBehaviour
 {
     [SerializeField] private RectTransform viewport;
+    [SerializeField] private Texture2D ringTexture;
     [SerializeField, Range(0f, 0.2f)] private float simultaneousWindow = 0.055f;
     [SerializeField, Min(0.05f)] private float displayDuration = 0.45f;
     [SerializeField, Range(0f, 1f)] private float bukMediumThreshold = 0.18f;
@@ -18,12 +19,14 @@ public sealed class DrumHitSideDisplay : MonoBehaviour
     {
         font = Font.CreateDynamicFontFromOSFont(
             new[] { "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "Arial" }, 32);
-        left = new Panel("Head A", viewport.parent, font);
-        right = new Panel("Head B", viewport.parent, font);
+        left = new Panel("Head A", viewport.parent, font, ringTexture);
+        right = new Panel("Head B", viewport.parent, font, ringTexture);
     }
 
     private void OnEnable()
     {
+        left.SetVisible(true);
+        right.SetVisible(true);
         GameEventBus.OnValidHit += OnHit;
         GameEventBus.OnContextVersionChanged += Clear;
         GameEventBus.OnSessionRunningChanged += OnSessionChanged;
@@ -35,6 +38,9 @@ public sealed class DrumHitSideDisplay : MonoBehaviour
         GameEventBus.OnContextVersionChanged -= Clear;
         GameEventBus.OnSessionRunningChanged -= OnSessionChanged;
         Clear(0);
+        left?.SetVisible(false);
+        right?.SetVisible(false);
+        viewport.localScale = Vector3.one;
     }
 
     private void OnDestroy()
@@ -97,30 +103,43 @@ public sealed class DrumHitSideDisplay : MonoBehaviour
         float now = Time.unscaledTime;
         if (pending != null && now - pendingSince > simultaneousWindow) FlushSingle(now);
         Rect frame = ((RectTransform)viewport.parent).rect;
+        // Keep both cards readable even when FitInParent uses the full frame width.
+        float gutter = Mathf.Min(144f, frame.width * 0.16f);
+        float scale = Mathf.Clamp01((frame.width - 2f * gutter) / Mathf.Max(1f, viewport.rect.width));
+        viewport.localScale = new Vector3(scale, scale, 1f);
         float origin = viewport.localPosition.x;
-        left.Layout(frame.xMin, origin + viewport.rect.xMin, frame, now);
-        right.Layout(origin + viewport.rect.xMax, frame.xMax, frame, now);
+        left.Layout(frame.xMin, origin + viewport.rect.xMin * scale, frame, now);
+        right.Layout(origin + viewport.rect.xMax * scale, frame.xMax, frame, now);
     }
 
     private sealed class Panel
     {
         private readonly RectTransform root;
+        private readonly RectTransform background;
         private readonly DrumHitGlyph glyph;
         private readonly Text label;
         private float until;
 
-        public Panel(string name, Transform parent, Font font)
+        public Panel(string name, Transform parent, Font font, Texture2D ringTexture)
         {
+            background = CreateRect(name + " Background", parent, 0, 0);
+            background.anchorMin = Vector2.zero;
+            background.anchorMax = Vector2.up;
+            background.pivot = new Vector2(0f, 0.5f);
+            var fill = background.gameObject.AddComponent<Image>();
+            fill.color = Color.white;
+            fill.raycastTarget = false;
             root = CreateRect(name, parent, 144, 160);
             root.anchorMin = root.anchorMax = Vector2.zero;
             RectTransform icon = CreateRect("Symbol", root, 104, 104);
             icon.anchoredPosition = new Vector2(0, 23);
             glyph = icon.gameObject.AddComponent<DrumHitGlyph>();
-            glyph.raycastTarget = false;
+            glyph.Initialize(ringTexture);
             RectTransform caption = CreateRect("Syllable", root, 144, 48);
             caption.anchoredPosition = new Vector2(0, -55);
             label = caption.gameObject.AddComponent<Text>();
             label.raycastTarget = false;
+            label.color = Color.black;
             label.font = font;
             label.fontSize = 32;
             label.alignment = TextAnchor.MiddleCenter;
@@ -140,7 +159,7 @@ public sealed class DrumHitSideDisplay : MonoBehaviour
             until = expires;
             label.text = syllable;
             glyph.SetShape(syllable != "덕", syllable == "덕" || syllable == "덩");
-            glyph.rectTransform.localScale = Vector3.one * (syllable == "두" ? 0.55f : 1f);
+            glyph.transform.localScale = Vector3.one * (syllable == "두" ? 0.55f : 1f);
         }
 
         public void Hide()
@@ -149,8 +168,12 @@ public sealed class DrumHitSideDisplay : MonoBehaviour
             root.gameObject.SetActive(false);
         }
 
+        public void SetVisible(bool visible) => background.gameObject.SetActive(visible);
+
         public void Layout(float min, float max, Rect frame, float now)
         {
+            background.anchoredPosition = new Vector2(min - frame.xMin, 0f);
+            background.sizeDelta = new Vector2(Mathf.Max(0f, max - min), 0f);
             if (now >= until || max <= min + 1f)
             {
                 if (root.gameObject.activeSelf) root.gameObject.SetActive(false);

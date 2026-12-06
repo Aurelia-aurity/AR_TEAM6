@@ -36,6 +36,7 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier:
   viewport: {fileID: 3611587912969169582}
+  ringTexture: {fileID: 2800000, guid: 7f68372a509c4aeca727edcb6ad344da, type: 3}
   simultaneousWindow: 0.055
   displayDuration: 0.45
   bukMediumThreshold: 0.18
