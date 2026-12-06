@@ -35,6 +35,8 @@ public sealed class HitDetectionCore : IDisposable
 
     /// <summary>Distance in world units the tip must retreat in front of the surface to strike again.</summary>
     public float RearmDistance { get; set; } = 0.3f;
+    /// <summary>Margin, in the struck surface's local units, beyond its head outline; lifting the tip past it also rearms.</summary>
+    public float LiftExitMargin { get; set; } = 0.01f;
     public float MinVelocityToTrigger { get; set; } = 1.5f;
     public float MaxVelocityToMap { get; set; } = 15.0f;
     public double MaxTrackingGapMs { get; set; } = 100.0;
@@ -194,13 +196,14 @@ public sealed class HitDetectionCore : IDisposable
             return;
         }
 
-        if (mallet.IsWaitingForLift)
+        // The lock only blocks the struck head, so the rest of this method still checks the opposite head.
+        if (mallet.IsWaitingForLift && TryUnlockAfterLift(mallet, state.Position))
         {
+            // The rearming sample only starts a new stroke, so its retreat speed must not count as a strike.
             mallet.TrackingInterrupted = false;
             mallet.AcceptTimestamp(state.TimestampMs);
             mallet.PreviousSample = state;
             mallet.ClearVelocityHistory();
-            TryUnlockAfterLift(mallet, state.Position);
             return;
         }
 
@@ -255,6 +258,7 @@ public sealed class HitDetectionCore : IDisposable
         {
             InstrumentPad pad = activePads[i];
             if (!pad.HitSurface
+                || (mallet.IsWaitingForLift && IsSameHead(pad, mallet.LockedPad))
                 || !TryGetContact(pad, mallet, previousPosition, state.Position, velocity, state.TimestampMs, out Vector3 contact, out float inwardSpeed))
             {
                 continue;
@@ -332,16 +336,17 @@ public sealed class HitDetectionCore : IDisposable
     }
 
     /// <summary>
-    /// Releases the strike lock once the tip has retreated far enough.
+    /// Releases the strike lock once the tip has retreated in front of the struck head or left its outline.
+    /// Returns true when the lock was released by this sample.
     /// </summary>
-    private void TryUnlockAfterLift(MalletHitState mallet, Vector3 tipPosition)
+    private bool TryUnlockAfterLift(MalletHitState mallet, Vector3 tipPosition)
     {
         Transform surface = mallet.LockedPad.HitSurface;
         if (!surface)
         {
             // 타격면이 제거되면 해당 면에 걸린 잠금을 해제한다.
             mallet.Unlock();
-            return;
+            return true;
         }
 
         // 타격면 기준 거리. 면 앞쪽이 양수다.
@@ -349,6 +354,75 @@ public sealed class HitDetectionCore : IDisposable
         if (IsFinite(liftDistance) && liftDistance > RearmDistance)
         {
             mallet.Unlock();
+            return true;
+        }
+
+        // 채를 위·아래·옆으로 들어 올려 친 가죽 범위를 벗어나도 다시 칠 수 있게 한다.
+        if (HasLeftLockedHead(mallet.LockedPad, tipPosition))
+        {
+            mallet.Unlock();
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Pads facing the same way as the struck pad belong to the same drum head (for example its centre and rim).
+    /// </summary>
+    private static bool IsSameHead(InstrumentPad pad, InstrumentPad lockedPad)
+    {
+        if (pad == lockedPad)
+        {
+            return true;
+        }
+
+        Transform lockedSurface = lockedPad.HitSurface;
+        return pad.HitSurface && lockedSurface && Vector3.Dot(pad.HitSurface.forward, lockedSurface.forward) > 0f;
+    }
+
+    /// <summary>
+    /// Checks whether the tip is outside every outline of the struck head, expanded by LiftExitMargin.
+    /// </summary>
+    private bool HasLeftLockedHead(InstrumentPad lockedPad, Vector3 tipPosition)
+    {
+        float margin = IsFinite(LiftExitMargin) ? Mathf.Max(0f, LiftExitMargin) : 0f;
+        for (int i = 0; i < activePads.Count; i++)
+        {
+            InstrumentPad pad = activePads[i];
+            if (!pad.HitSurface || !IsSameHead(pad, lockedPad) || !HasValidSurfaceScale(pad.HitSurface))
+            {
+                continue;
+            }
+
+            Vector3 local = pad.HitSurface.InverseTransformPoint(tipPosition);
+            if (IsFinite(local) && IsWithinHeadOutline(pad, new Vector2(local.x, local.y), margin))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsWithinHeadOutline(InstrumentPad pad, Vector2 point, float margin)
+    {
+        switch (pad.Shape)
+        {
+            case PadShape.Circle:
+            case PadShape.Annulus:
+                // The annulus hole is still part of the same head, so only its outer edge counts.
+                return IsPointInCircle(point, pad.Center, pad.OuterRadius + margin);
+            default:
+                Rect bounds = pad.HitBox2D;
+                if (!IsFinite(bounds.x) || !IsFinite(bounds.y) || !IsFinite(bounds.width) || !IsFinite(bounds.height)
+                    || bounds.width <= 0f || bounds.height <= 0f)
+                {
+                    return false;
+                }
+
+                return Rect.MinMaxRect(bounds.xMin - margin, bounds.yMin - margin, bounds.xMax + margin, bounds.yMax + margin)
+                    .Contains(point);
         }
     }
 
