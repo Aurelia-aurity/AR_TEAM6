@@ -4,8 +4,9 @@ using UnityEngine;
 public sealed class BukSoundProfile : InstrumentSoundProfile
 {
     public const int SampleCount = 3;
+    public BukSoundProfile() : base(new Vector2(1.1f, 1f), .65f) { }
     [SerializeField] private AudioClip[] clips = new AudioClip[SampleCount];
-    [SerializeField] private Vector3 volumes = Vector3.one;
+    [SerializeField] private Vector3 volumes = new Vector3(1.83f, 1.85f, 1.8f);
     [SerializeField] private Vector3 pitches = Vector3.one;
     public override int NumberOfSamples => SampleCount;
     public override int SecondarySampleOffset => 0;
