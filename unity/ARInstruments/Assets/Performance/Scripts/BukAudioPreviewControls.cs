@@ -49,6 +49,8 @@ public sealed class BukAudioPreviewControls : MonoBehaviour
             return;
         }
 
+        GetComponent<InstrumentRegionPreviewControls>()?.RefreshFromInspector(changedPlayer);
+
         for (int index = 0; index < InstrumentSoundProfile.StrengthCount; index++)
         {
             RefreshGain(index);

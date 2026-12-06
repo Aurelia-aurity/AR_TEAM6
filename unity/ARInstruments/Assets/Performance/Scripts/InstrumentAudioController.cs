@@ -109,37 +109,34 @@ public sealed class InstrumentAudioController : MonoBehaviour
         switch (hit.InstrumentId)
         {
             case "janggu_head_a_inner":
-                PlaySample(jangguProfile, primarySource, strength, 1.0f);
+                PlaySample(jangguProfile, primarySource, strength);
                 break;
             case "janggu_head_a_outer":
-                PlaySample(jangguProfile, primarySource, strength, 1.06f);
+                PlaySample(jangguProfile, primarySource, strength, true);
                 break;
             case "janggu_head_b_inner":
-                PlaySample(jangguProfile, secondarySource, StrengthCount + strength, 1.0f);
+                PlaySample(jangguProfile, secondarySource, StrengthCount + strength);
                 break;
             case "janggu_head_b_outer":
-                PlaySample(jangguProfile, secondarySource, StrengthCount + strength, 1.05f);
+                PlaySample(jangguProfile, secondarySource, StrengthCount + strength, true);
                 break;
             case "buk_head_a_inner":
             case "buk_head_b_inner":
-                if (bukProfile != null)
-                    PlaySample(bukProfile, secondarySource, strength, 1.0f);
-                else
-                    PlaySample(jangguProfile, secondarySource, StrengthCount + strength, 0.78f);
+                PlaySample(bukProfile, secondarySource, strength);
                 break;
             case "buk_head_a_outer":
             case "buk_head_b_outer":
-                PlaySample(jangguProfile, secondarySource, StrengthCount + strength, 0.92f);
+                PlaySample(bukProfile, secondarySource, strength, true);
                 break;
         }
     }
 
-    private void PlaySample(InstrumentSoundProfile profile, AudioSource template, int sample, float pitchMultiplier)
+    private void PlaySample(InstrumentSoundProfile profile, AudioSource template, int sample, bool outer = false)
     {
         if (profile == null) return;
         AudioClip clip = profile.GetSample(sample);
-        float gain = profile.GetGain(sample);
-        float pitch = Mathf.Clamp(profile.GetPitch(sample) * pitchMultiplier, MinPitch, MaxPitch);
+        float gain = profile.GetRegionGain(sample, outer);
+        float pitch = profile.GetPlaybackPitch(sample, outer);
         Play(template, clip, gain, pitch);
     }
 

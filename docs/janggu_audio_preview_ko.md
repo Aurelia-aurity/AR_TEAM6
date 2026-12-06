@@ -16,18 +16,18 @@
 
 ## 기본 음량과 출력 보호
 
-프로필에 저장된 기본값은 다음과 같다. 강·중·약은 각 주법의 원본 샘플 선택을 뜻한다.
+프로필에 저장된 기본값은 다음과 같다. 강·중·약은 게임의 타격 강도이며, 덕의 강·중은 `Janggu_5_2.wav`를 공유하고 음량으로 구분한다.
 
 | 설정 | 강 | 중 | 약 |
 | --- | --- | --- | --- |
-| 덕 음량 | `1.0` | `1.0` | `1.0` |
+| 덕 음량 | `1.03` | `0.75` | `0.9` |
 | 쿵 음량 | `1.03` | `1.7` | `3.1` |
-| 덕 피치 | `1.0` | `1.0` | `1.0` |
+| 덕 피치 | `1.01` | `0.99` | `1.0` |
 | 쿵 피치 | `0.9` | `0.9` | `0.9` |
 
-재생할 때 개별 음량에 공통 출력 `0.95`배를 곱한다. 예를 들어 쿵 약의 음량 `3.1`은 리미터 처리 전 배율 `2.945`가 된다. 비교 기준인 덩도 공통 출력을 적용한다. 공통 출력은 [InstrumentSoundProfile.PlaybackGain](../unity/ARInstruments/Assets/Performance/Scripts/InstrumentSoundProfile.cs)에서 조정한다. 현재 WAV에는 앞뒤 무음 정리와 샘플별 3dB 피크 가공이 반영되어 있다. 가공 내역은 [저작물 이용 고지](../NOTICE.md)를 참고한다.
+재생할 때 개별 음량에 공통 출력 `0.95`배를 곱한다. 예를 들어 쿵 약의 음량 `3.1`은 리미터 처리 전 배율 `2.945`가 된다. 비교 기준인 덩도 공통 출력을 적용한다. 공통 출력은 [InstrumentSoundProfile.PlaybackGain](../unity/ARInstruments/Assets/Performance/Scripts/InstrumentSoundProfile.cs)에서 조정한다. 현재 WAV는 앞뒤 무음 정리를 유지하며, 오프라인 3dB 피크 가공은 제거한 상태다. 가공 내역은 [저작물 이용 고지](../NOTICE.md)를 참고한다.
 
-공통 감쇠 후 합쳐진 신호에는 [InstrumentPeakLimiter](../unity/ARInstruments/Assets/Performance/Scripts/InstrumentPeakLimiter.cs)를 적용한다. 샘플 피크의 상한은 `0.95`이며, 상한을 넘는 순간 모든 채널에 같은 감쇠를 적용한다. 피크가 지나가면 감쇠를 서서히 해제한다. 회복 시정수는 `50ms`로, 완전히 복원되는 데 걸리는 시간과는 다르다. 리미터가 작동하는 구간에서는 타격의 세기 차이와 음색이 달라질 수 있다.
+공통 감쇠 후 합쳐진 신호에는 [InstrumentPeakLimiter](../unity/ARInstruments/Assets/Performance/Scripts/InstrumentPeakLimiter.cs)를 적용한다. 샘플 피크의 상한은 `0.98`이며, 상한을 넘는 순간 모든 채널에 같은 감쇠를 적용한다. 피크가 지나가면 감쇠를 서서히 해제한다. 회복 시정수는 `50ms`로, 완전히 복원되는 데 걸리는 시간과는 다르다. 리미터가 작동하는 구간에서는 타격의 세기 차이와 음색이 달라질 수 있다.
 
 - 편집 모드에서는 미리듣기 버튼을 누르면 음량·피치를 반영해 샘플을 합친 뒤, 전체 배열을 리미터로 처리하고 16비트 PCM WAV로 변환한다.
 - Play Mode에서는 프리뷰가 활성화될 때 활성 AudioListener에 [InstrumentOutputLimiter](../unity/ARInstruments/Assets/Performance/Scripts/InstrumentOutputLimiter.cs)가 없으면 추가한다. 프리뷰가 추가한 리미터는 마지막 프리뷰를 비활성화하거나 닫을 때 제거한다. Unity의 오디오 스레드가 `OnAudioFilterRead()`를 호출할 때마다 샘플 묶음을 처리하며, 감쇠 상태를 다음 묶음으로 이어 간다.

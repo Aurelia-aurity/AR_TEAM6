@@ -9,7 +9,8 @@ public sealed class InstrumentPeakLimiterTests
     [TestCase(2)]
     public void SignalBelowCeiling_PassesThroughUnchanged(int channels)
     {
-        var samples = new[] { 0f, 0.2f, -0.4f, InstrumentPeakLimiter.Ceiling };
+        float ceiling = InstrumentPeakLimiter.Ceiling;
+        var samples = new[] { 0f, ceiling * 0.5f, -ceiling * 0.99f, ceiling, -ceiling, ceiling * 0.99f };
         var expected = (float[])samples.Clone();
 
         new InstrumentPeakLimiter().Process(samples, channels, 48000);
@@ -94,8 +95,10 @@ public sealed class InstrumentPeakLimiterTests
         }
         limiter.Process(recovery, 1, sampleRate);
 
-        Assert.That(recovery[0], Is.InRange(0.23f, 0.25f));
-        Assert.That(recovery[sampleRate / 20 - 1], Is.InRange(0.39f, 0.42f));
+        float initial = 0.5f * InstrumentPeakLimiter.Ceiling / 2f;
+        Assert.That(recovery[0], Is.EqualTo(initial).Within(0.001f));
+        float recoveredFraction = (recovery[sampleRate / 20 - 1] - initial) / (0.5f - initial);
+        Assert.That(recoveredFraction, Is.InRange(0.62f, 0.65f), "About 63% recovery after the 50ms time constant.");
         Assert.That(recovery[recovery.Length - 1], Is.EqualTo(0.5f).Within(0.001f));
         for (int index = 1; index < recovery.Length; index++)
         {

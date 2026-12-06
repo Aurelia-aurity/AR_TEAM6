@@ -1,5 +1,6 @@
 #if UNITY_EDITOR
 using System.Collections;
+using System.Linq;
 using NUnit.Framework;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -13,7 +14,7 @@ public sealed class BukAudioPreviewControlsTests
     private static Scene Scene => SceneManager.GetSceneByPath(Path);
 
     [UnityTest]
-    public IEnumerator ComparisonButtons_TuneSessionAndRetainRingingUntilStopped()
+    public IEnumerator ComparisonButtons_TuneSessionAndReplaceSinglePreview()
     {
         yield return Load();
         var player = Find<InstrumentSamplePlayer>("Buk Audio Preview");
@@ -26,7 +27,7 @@ public sealed class BukAudioPreviewControlsTests
         Assert.That(player.SavedProfile.GetGain(0), Is.EqualTo(savedGain));
         Find<Button>("Strong Play").onClick.Invoke();
         Find<Button>("Strong Play").onClick.Invoke();
-        Assert.That(Playing(player), Is.EqualTo(2));
+        Assert.That(Playing(player), Is.EqualTo(1));
         foreach (AudioSource source in player.GetComponentsInChildren<AudioSource>())
             if (source.isPlaying) Assert.That(source.pitch, Is.EqualTo(1.2f));
         Find<Button>("Stop playback").onClick.Invoke();
@@ -103,15 +104,30 @@ public sealed class BukAudioPreviewControlsTests
     }
 
     [UnityTest]
-    public IEnumerator ProjectTuning_ActualListenerOutputStaysWithinCeiling()
+    public IEnumerator ProjectTuning_ActualListenerOutputStaysWithinCeiling() => CheckOutput("Buk");
+
+    [UnityTest]
+    public IEnumerator JangguProjectTuning_ActualListenerOutputStaysWithinCeiling() => CheckOutput("Janggu");
+
+    private static IEnumerator CheckOutput(string instrument)
     {
-        yield return Load();
-        var player = Find<InstrumentSamplePlayer>("Buk Audio Preview");
-        Assert.That(player.GetComponent<InstrumentOutputLimiter>().enabled, Is.True);
-        float[] expectedGains = { 1.83f, 1.85f, 1.80f };
-        for (int sample = 0; sample < 3; sample++)
+        string path = $"Assets/Performance/Scenes/{instrument}AudioPreview.unity";
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode(path, new LoadSceneParameters(LoadSceneMode.Additive));
+        yield return null;
+        var player = FindInScene<InstrumentSamplePlayer>(SceneManager.GetSceneByPath(path), instrument + " Audio Preview");
+        var listeners = Object.FindObjectsByType<AudioListener>()
+            .Where(listener => listener.isActiveAndEnabled).ToArray();
+        Assert.That(listeners, Is.Not.Empty);
+        foreach (var listener in listeners)
         {
-            Assert.That(player.GetGain(sample), Is.EqualTo(expectedGains[sample]));
+            var limiter = listener.GetComponent<InstrumentOutputLimiter>();
+            Assert.That(limiter, Is.Not.Null, listener.name);
+            Assert.That(limiter.enabled, Is.True, listener.name);
+        }
+        for (int sample = 0; sample < player.Profile.NumberOfSamples; sample++)
+        {
+            Assert.That(player.GetGain(sample), Is.EqualTo(player.SavedProfile.GetGain(sample)));
+            Assert.That(player.GetPitch(sample), Is.EqualTo(player.SavedProfile.GetPitch(sample)));
             player.Stop();
             player.PlaySample(sample);
             yield return AssertOutputBounded("single " + sample, 0.4f);
@@ -175,9 +191,73 @@ public sealed class BukAudioPreviewControlsTests
         }
         finally { Object.Destroy(jangguObject); }
     }
-    private static T Find<T>(string name) where T : Component
+    [UnityTest]
+    public IEnumerator BukRegionControls_TuneAndCompareInnerAndOuter() => CheckRegionControls("Buk");
+
+    [UnityTest]
+    public IEnumerator JangguRegionControls_TuneAndCompareBothFaces() => CheckRegionControls("Janggu");
+
+    private static IEnumerator CheckRegionControls(string instrument)
     {
-        foreach (var root in Scene.GetRootGameObjects())
+        string path = $"Assets/Performance/Scenes/{instrument}AudioPreview.unity";
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode(path, new LoadSceneParameters(LoadSceneMode.Additive));
+        yield return null;
+        Scene scene = SceneManager.GetSceneByPath(path);
+        var player = FindInScene<InstrumentSamplePlayer>(scene, instrument == "Buk" ? "Buk Audio Preview" : "Janggu Audio Preview");
+        float savedVolume = player.SavedProfile.OuterVolume;
+        Assert.That(FindInScene<Slider>(scene, "Outer Volume Slider").value, Is.EqualTo(savedVolume));
+        FindInScene<Slider>(scene, "Outer Volume Slider").value = .45f;
+        Assert.That(player.Profile.OuterVolume, Is.EqualTo(.45f).Within(.001f));
+        Assert.That(player.SavedProfile.OuterVolume, Is.EqualTo(savedVolume));
+        var volumeField = FindInScene<InputField>(scene, "Outer Volume Input");
+        volumeField.onEndEdit.Invoke("-1");
+        Assert.That(player.Profile.OuterVolume, Is.Zero);
+        volumeField.onEndEdit.Invoke("0.55");
+        volumeField.onEndEdit.Invoke("invalid");
+        Assert.That(volumeField.text, Is.EqualTo("0.55"));
+        int faces = instrument == "Buk" ? 1 : 2;
+        string[] strengths = { "Strong", "Medium", "Weak" };
+        for (int face = 0; face < faces; face++)
+        {
+            float multiplier = face == 0 ? .9f : 1.15f;
+            FindInScene<Slider>(scene, $"Outer Pitch {face} Slider").value = multiplier;
+            Assert.That(player.Profile.GetOuterPitchMultiplier(face * 3), Is.EqualTo(multiplier).Within(.001f));
+            for (int strength = 0; strength < 3; strength++)
+            {
+                int sample = face * 3 + strength;
+                player.SetPitch(sample, .9f);
+                string row = instrument == "Buk" ? strengths[strength] : (face == 0 ? "Deok " : "Kung ") + strengths[strength];
+                var inner = instrument == "Buk" ? FindInScene<Button>(scene, row + " Play")
+                    : scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<Button>())
+                        .Single(button => button.transform.parent.name == row
+                            && button.onClick.GetPersistentEventCount() > 0
+                            && button.onClick.GetPersistentMethodName(0) == "PlayInnerSample");
+                var outer = FindInScene<Button>(scene, row + " Outer Play");
+                inner.onClick.Invoke();
+                Assert.That(Playing(player), Is.EqualTo(1));
+                foreach (var source in player.GetComponentsInChildren<AudioSource>())
+                    if (source.isPlaying) Assert.That(source.pitch, Is.EqualTo(.9f).Within(.001f));
+                outer.onClick.Invoke();
+                Assert.That(Playing(player), Is.EqualTo(1));
+                foreach (var source in player.GetComponentsInChildren<AudioSource>())
+                    if (source.isPlaying) Assert.That(source.pitch, Is.EqualTo(.9f * multiplier).Within(.001f));
+            }
+        }
+        player.SetOuterVolume(.32f);
+        player.SetOuterPitchMultiplier(0, 1.07f);
+        var controls = Object.FindObjectsByType<InstrumentRegionPreviewControls>();
+        foreach (var control in controls) control.RefreshFromInspector(player);
+        Assert.That(volumeField.text, Is.EqualTo("0.32"));
+        Assert.That(FindInScene<InputField>(scene, "Outer Pitch 0 Input").text, Is.EqualTo("1.07"));
+        FindInScene<Button>(scene, "Stop playback").onClick.Invoke();
+        Assert.That(Playing(player), Is.Zero);
+    }
+
+    private static T Find<T>(string name) where T : Component => FindInScene<T>(Scene, name);
+
+    private static T FindInScene<T>(Scene scene, string name) where T : Component
+    {
+        foreach (var root in scene.GetRootGameObjects())
             foreach (T item in root.GetComponentsInChildren<T>(true))
                 if (item.name == name) return item;
         Assert.Fail("Missing: " + name);
@@ -192,6 +272,8 @@ public sealed class BukAudioPreviewControlsTests
     public IEnumerator Unload()
     {
         if (Scene.IsValid() && Scene.isLoaded) yield return SceneManager.UnloadSceneAsync(Scene);
+        var jangguScene = SceneManager.GetSceneByPath("Assets/Performance/Scenes/JangguAudioPreview.unity");
+        if (jangguScene.IsValid() && jangguScene.isLoaded) yield return SceneManager.UnloadSceneAsync(jangguScene);
         yield return null;
     }
 }

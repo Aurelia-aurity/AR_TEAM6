@@ -12,6 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 506cfd185ea81f3458088116d771b29e, type: 3}
   m_Name: BukSoundProfile
   m_EditorClassIdentifier:
+  outerPitchMultipliers: {x: 1.1, y: 1}
+  outerVolume: 0.65
   clips:
   - {fileID: 8300000, guid: d28a650f93997d843ae760473f567f40, type: 3}
   - {fileID: 8300000, guid: 1ae0deac3318c534588cd484b4cbf4be, type: 3}

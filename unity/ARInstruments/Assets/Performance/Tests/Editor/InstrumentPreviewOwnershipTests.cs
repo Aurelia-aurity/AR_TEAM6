@@ -21,9 +21,8 @@ public sealed class InstrumentPreviewOwnershipTests
     public void SetUp()
     {
         // 테스트 어셈블리에서 기본 Editor 어셈블리의 타입을 찾아 사용한다.
-        editorType = AppDomain.CurrentDomain.GetAssemblies()
-            .Select(assembly => assembly.GetType("InstrumentSoundProfileEditor"))
-            .First(type => type != null);
+        editorType = TypeCache.GetTypesDerivedFrom<Editor>()
+            .Single(type => type.FullName == "InstrumentSoundProfileEditor");
         profile = ScriptableObject.CreateInstance<JangguSoundProfile>();
         clip = AudioClip.Create("Ownership test", 44100, 1, 44100, false);
         first = Editor.CreateEditor(profile, editorType);
