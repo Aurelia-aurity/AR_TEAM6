@@ -25,6 +25,8 @@ public sealed class ScreenControlBar : MonoBehaviour
     private LiveMarkerAxes placement;
     private Button placementButton;
     private Text placementLabel;
+    private Button minigameButton;
+    private Text minigameLabel;
 
     internal void BindPlacement(LiveMarkerAxes axes)
     {
@@ -34,6 +36,7 @@ public sealed class ScreenControlBar : MonoBehaviour
             new Vector2(252, 12), new Vector2(128, 40), out placementLabel);
         placementButton.interactable = false;
         placementButton.onClick.AddListener(() => placement.TogglePlacement());
+        ((RectTransform)minigameButton.transform).anchoredPosition = new Vector2(390, 12);
     }
     private Font ownedFont;
     private float pendingSince;
@@ -109,6 +112,8 @@ public sealed class ScreenControlBar : MonoBehaviour
             : State.IsRunning ? "정지" : "실행";
         runButton.interactable = !State.IsPending;
         instrumentButton.interactable = !State.IsPending;
+        minigameButton.interactable = !State.IsPending;
+        minigameLabel.text = State.IsMinigameActive ? "미니게임 종료" : "미니게임";
         instrumentLabel.text = Instruments[(int)State.Instrument] + "  ▴";
         modeLabel.text = State.Mode == ScreenMode.User ? "사용자 모드" : "관리자 모드";
         messageLabel.text = State.Message;
@@ -157,6 +162,9 @@ public sealed class ScreenControlBar : MonoBehaviour
         runButton.image.color = new Color32(34, 113, 110, 255);
         runButton.onClick.AddListener(State.ToggleRun);
         instrumentButton = MakeButton("Instrument", bar, "장구  ▴", new Vector2(114, 12), new Vector2(128, 40), out instrumentLabel);
+        // BindPlacement moves this button right when the placement button takes this slot.
+        minigameButton = MakeButton("Minigame", bar, "미니게임", new Vector2(252, 12), new Vector2(128, 40), out minigameLabel);
+        minigameButton.onClick.AddListener(State.ToggleMinigame);
         Button mode = MakeButton("Mode", bar, "사용자 모드", new Vector2(-16, 12), new Vector2(144, 40), out modeLabel);
         var modeRect = (RectTransform)mode.transform;
         modeRect.anchorMin = modeRect.anchorMax = new Vector2(1, 0);

@@ -1,0 +1,178 @@
+using System;
+using System.Collections.Generic;
+
+/// <summary>The stroke written in one cell of the minigame score.</summary>
+public enum MinigameStroke : byte
+{
+    Rest,
+    /// <summary>덩 (⦶): both janggu heads together.</summary>
+    Deong,
+    /// <summary>쿵 (○): janggu head B.</summary>
+    Kung,
+    /// <summary>덕 (|): janggu head A.</summary>
+    Deok,
+    /// <summary>○ on the buk: either head.</summary>
+    Buk
+}
+
+public enum MinigameHead : byte { JangguA, JangguB, Buk }
+
+public enum MinigameCellResult : byte { None, Success, Failure }
+
+public static class RhythmMinigameScores
+{
+    private const MinigameStroke R = MinigameStroke.Rest;
+
+    public static readonly IReadOnlyList<MinigameStroke> Janggu = Array.AsReadOnly(new[]
+    {
+        MinigameStroke.Deong, R, R, MinigameStroke.Kung, R, R,
+        MinigameStroke.Kung, R, MinigameStroke.Deok, MinigameStroke.Kung, R, R
+    });
+
+    public static readonly IReadOnlyList<MinigameStroke> Buk = Array.AsReadOnly(new[]
+    {
+        MinigameStroke.Buk, R, R, MinigameStroke.Buk, R, R,
+        R, MinigameStroke.Buk, R, MinigameStroke.Buk, R, R
+    });
+
+    public static IReadOnlyList<MinigameStroke> For(ScreenInstrument instrument) =>
+        instrument == ScreenInstrument.Buk ? Buk : Janggu;
+
+    /// <summary>Maps a hit region to the head that struck it; centre and rim count alike.</summary>
+    public static bool TryMapHead(string instrumentId, out MinigameHead head)
+    {
+        switch (instrumentId)
+        {
+            case "janggu_head_a_inner": case "janggu_head_a_outer":
+                head = MinigameHead.JangguA;
+                return true;
+            case "janggu_head_b_inner": case "janggu_head_b_outer":
+                head = MinigameHead.JangguB;
+                return true;
+            case "buk_head_a_inner": case "buk_head_a_outer":
+            case "buk_head_b_inner": case "buk_head_b_outer":
+                head = MinigameHead.Buk;
+                return true;
+            default:
+                head = default;
+                return false;
+        }
+    }
+}
+
+/// <summary>
+/// Judges one pass over a score. Each cell lasts <c>cellDuration</c>; the first stroke
+/// that starts inside a written cell decides it, and a written cell that closes without
+/// a stroke fails. Strokes on rests are ignored. Janggu hits on both heads within
+/// <c>pairWindow</c> form 덩, so a single stroke is judged once that window has passed.
+/// </summary>
+public sealed class RhythmMinigameJudge
+{
+    private readonly MinigameStroke[] score;
+    private readonly MinigameCellResult[] results;
+    private bool hasPending;
+    private MinigameHead pendingHead;
+    private float pendingTime;
+    private int pendingCell;
+    private int closedCells;
+
+    public RhythmMinigameJudge(IReadOnlyList<MinigameStroke> score, float startTime,
+        float cellDuration = 0.5f, float pairWindow = 0.1f)
+    {
+        if (score == null || score.Count == 0) throw new ArgumentException("A score needs cells.", nameof(score));
+        if (!(cellDuration > 0f)) throw new ArgumentOutOfRangeException(nameof(cellDuration));
+        if (pairWindow < 0f) throw new ArgumentOutOfRangeException(nameof(pairWindow));
+        this.score = new MinigameStroke[score.Count];
+        for (int i = 0; i < score.Count; i++)
+        {
+            this.score[i] = score[i];
+            if (score[i] != MinigameStroke.Rest) TargetCount++;
+        }
+        results = new MinigameCellResult[score.Count];
+        StartTime = startTime;
+        CellDuration = cellDuration;
+        PairWindow = pairWindow;
+    }
+
+    public event Action<int, MinigameCellResult> CellJudged;
+
+    public float StartTime { get; }
+    public float CellDuration { get; }
+    public float PairWindow { get; }
+    public int CellCount => score.Length;
+    public int TargetCount { get; }
+    public int SuccessCount { get; private set; }
+    public int FailureCount { get; private set; }
+    public bool IsFinished => closedCells >= score.Length;
+
+    public MinigameStroke StrokeAt(int cell) => score[cell];
+    public MinigameCellResult ResultAt(int cell) => results[cell];
+
+    /// <summary>The cell under the cursor: -1 before the first cell, CellCount after the last.</summary>
+    public int CellAt(float time)
+    {
+        if (time < StartTime) return -1;
+        double index = Math.Floor((time - StartTime) / (double)CellDuration);
+        return index >= score.Length ? score.Length : (int)index;
+    }
+
+    public void Hit(MinigameHead head, float time)
+    {
+        Advance(time);
+        int cell = CellAt(time);
+        if (head == MinigameHead.Buk)
+        {
+            Judge(cell, MinigameStroke.Buk);
+            return;
+        }
+        if (hasPending && pendingHead != head)
+        {
+            // Advance already settled pending strokes older than the pair window.
+            hasPending = false;
+            Judge(pendingCell, MinigameStroke.Deong);
+            Advance(time);
+            return;
+        }
+        if (hasPending) FlushPending();
+        hasPending = true;
+        pendingHead = head;
+        pendingTime = time;
+        pendingCell = cell;
+    }
+
+    /// <summary>Settles single strokes past the pair window and fails written cells that closed unplayed.</summary>
+    public void Advance(float time)
+    {
+        if (hasPending && time - pendingTime > PairWindow) FlushPending();
+        int closing = Math.Max(0, CellAt(time));
+        while (closedCells < closing)
+        {
+            if (hasPending && pendingCell == closedCells) break;
+            int cell = closedCells++;
+            if (score[cell] != MinigameStroke.Rest && results[cell] == MinigameCellResult.None)
+                SetResult(cell, MinigameCellResult.Failure);
+        }
+    }
+
+    private void FlushPending()
+    {
+        hasPending = false;
+        Judge(pendingCell, pendingHead == MinigameHead.JangguA ? MinigameStroke.Deok : MinigameStroke.Kung);
+    }
+
+    private void Judge(int cell, MinigameStroke stroke)
+    {
+        if (cell < 0 || cell >= score.Length || score[cell] == MinigameStroke.Rest
+            || results[cell] != MinigameCellResult.None)
+            return;
+        SetResult(cell, stroke == score[cell] ? MinigameCellResult.Success : MinigameCellResult.Failure);
+    }
+
+    private void SetResult(int cell, MinigameCellResult result)
+    {
+        results[cell] = result;
+        if (result == MinigameCellResult.Success) SuccessCount++;
+        else FailureCount++;
+        CellJudged?.Invoke(cell, result);
+    }
+}
