@@ -172,32 +172,68 @@ public sealed class RhythmMinigameTests
     }
 
     [Test]
-    public void MetronomeClicksEveryThreeCellsAfterTwoCountInClicks()
+    public void MetronomeCountsInFourBeatsAndAccentsTheFirstBeatOfEachBar()
     {
         const int rate = 8000;
-        Assert.AreEqual(6, RhythmMinigameMetronome.ClickCount(12, 3, 2));
-        float[] track = RhythmMinigameMetronome.Build(rate, 12, 3, 2, 0.5f, 1f);
+        Assert.AreEqual(8, RhythmMinigameMetronome.ClickCount(12, 3, 4));
+        float[] track = RhythmMinigameMetronome.Build(rate, 12, 3, 4, 0.5f, 1f);
         int click = Mathf.CeilToInt(RhythmMinigameMetronome.ClickSeconds * rate);
-        Assert.AreEqual(Mathf.RoundToInt(5 * 1.5f * rate) + click, track.Length, "the last click ends the track");
+        Assert.AreEqual(Mathf.RoundToInt(7 * 1.5f * rate) + click, track.Length, "the last click ends the track");
 
-        var peaks = new float[6];
-        for (int k = 0; k < 6; k++)
+        float[] peaks = ClickPeaks(track, 8, rate, click);
+        for (int k = 0; k < 8; k++)
+        {
+            bool accent = k == 0 || k == 4;
+            float level = accent ? 1f : RhythmMinigameMetronome.BeatLevel;
+            Assert.That(peaks[k], Is.InRange(0.6f * level, level), $"click {k} level");
+            if (!accent) Assert.Greater(Mathf.Min(peaks[0], peaks[4]), peaks[k],
+                "the first count-in beat and the first cell are accented");
+        }
+
+        float[] shortCountIn = RhythmMinigameMetronome.Build(rate, 12, 3, 2, 0.5f, 1f);
+        float[] shortPeaks = ClickPeaks(shortCountIn, 6, rate, click);
+        Assert.Greater(shortPeaks[0], shortPeaks[1], "the very first click is always high");
+        Assert.Greater(shortPeaks[2], shortPeaks[1], "the first cell is high");
+        Assert.Greater(shortPeaks[2], shortPeaks[3]);
+    }
+
+    private static float[] ClickPeaks(float[] track, int clicks, int rate, int click)
+    {
+        var peaks = new float[clicks];
+        for (int k = 0; k < clicks; k++)
         {
             int offset = Mathf.RoundToInt(k * 1.5f * rate);
             Assert.AreEqual(0f, track[offset], $"click {k} starts without a pop");
             for (int i = 0; i < click; i++) peaks[k] = Mathf.Max(peaks[k], Mathf.Abs(track[offset + i]));
-            int next = k < 5 ? Mathf.RoundToInt((k + 1) * 1.5f * rate) : track.Length;
+            int next = k < clicks - 1 ? Mathf.RoundToInt((k + 1) * 1.5f * rate) : track.Length;
             float between = 0f;
             for (int i = offset + click; i < next; i++) between = Mathf.Max(between, Mathf.Abs(track[i]));
             Assert.AreEqual(0f, between, $"silence after click {k}");
         }
-        for (int k = 0; k < 6; k++)
-        {
-            float level = k == 2 ? 1f : RhythmMinigameMetronome.BeatLevel;
-            Assert.That(peaks[k], Is.InRange(0.6f * level, level), $"click {k} level");
-            if (k != 2) Assert.Greater(peaks[2], peaks[k], "the click on the first cell is accented");
-        }
-        Assert.AreEqual(4, RhythmMinigameMetronome.ClickCount(12, 3, 0), "cells 1, 4, 7 and 10");
+        return peaks;
+    }
+
+    [Test]
+    public void AudioClockFillsGapsBetweenBuffersAndNeverStepsBack()
+    {
+        var clock = new RhythmMinigameClock();
+        Assert.AreEqual(10.0, clock.Sample(10.0, 100.0), 1e-9);
+        Assert.AreEqual(10.004, clock.Sample(10.0, 100.004), 1e-9, "a stale DSP reading is extrapolated");
+        Assert.AreEqual(10.0053, clock.Sample(10.0053, 100.005), 1e-9, "a new buffer resets the extrapolation");
+        Assert.AreEqual(10.0253, clock.Sample(10.0053, 100.025), 1e-9);
+        Assert.AreEqual(10.0253, clock.Sample(10.0106, 100.026), 1e-9, "a late buffer does not move the clock back");
+        Assert.AreEqual(10.0306, clock.Sample(10.0306, 100.031), 1e-9, "the clock rejoins the DSP clock once it leads");
+        Assert.AreEqual(0.0, clock.Shift);
+
+        double before = clock.Sample(10.0306, 100.032);
+        double after = clock.Sample(0.5, 100.040);
+        Assert.AreEqual(before + 0.008, after, 1e-9, "an audio restart keeps the clock continuous");
+        Assert.AreEqual(after - 0.5, clock.Shift, 1e-9, "Shift maps the clock back to dspTime");
+        Assert.AreEqual(after + 0.01, clock.Sample(0.51, 100.050), 1e-9);
+
+        var silent = new RhythmMinigameClock();
+        silent.Sample(0.0, 5.0);
+        Assert.AreEqual(0.5, silent.Sample(0.0, 5.5), 1e-9, "without audio the clock follows realtime");
     }
 
     [Test]
@@ -278,16 +314,18 @@ public sealed class RhythmMinigameTests
         }
 
         float start = view.Judge.StartTime;
-        Assert.AreEqual(RhythmMinigameView.ScheduleDelay + 3f, start - Time.unscaledTime, 0.05f,
-            "two metronome beats of three cells lead in");
-        Assert.AreEqual("준비 2", view.Status.text);
-        view.Tick(start - 1.6f);
-        Assert.AreEqual("준비 2", view.Status.text);
+        Assert.AreEqual(RhythmMinigameView.ScheduleDelay + 6f, start, 1e-4f,
+            "four metronome beats of three cells lead in after the scheduling delay");
+        Assert.AreEqual("준비 4", view.Status.text);
+        view.Tick(start - 4.6f);
+        Assert.AreEqual("준비 4", view.Status.text);
+        view.Tick(start - 4.4f);
+        Assert.AreEqual("준비 3", view.Status.text);
         view.Tick(start - 1.4f);
         Assert.AreEqual("준비 1", view.Status.text);
         AudioClip click = view.Metronome.clip;
         Assert.IsNotNull(click, "the metronome is scheduled with the game");
-        Assert.AreEqual(5 * 1.5f + RhythmMinigameMetronome.ClickSeconds, click.length, 0.01f);
+        Assert.AreEqual(7 * 1.5f + RhythmMinigameMetronome.ClickSeconds, click.length, 0.01f);
         Assert.IsFalse(view.CursorRect.gameObject.activeSelf);
 
         Canvas.ForceUpdateCanvases();

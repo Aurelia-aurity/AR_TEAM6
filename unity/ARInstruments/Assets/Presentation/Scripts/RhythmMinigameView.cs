@@ -7,6 +7,8 @@ using UnityEngine.UI;
 /// is active. The cursor moves one cell every cellDuration and each written cell turns green or
 /// red as <see cref="RhythmMinigameJudge"/> settles it. A metronome clicks every
 /// <c>beatCells</c> cells, with <c>leadInBeats</c> count-in clicks before the first cell.
+/// The cursor and the judge run on the audio clock, delayed by the output latency, so
+/// the cursor moves when a click is heard rather than when it is mixed.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class RhythmMinigameView : MonoBehaviour
@@ -14,9 +16,12 @@ public sealed class RhythmMinigameView : MonoBehaviour
     [SerializeField] private RectTransform viewport;
     [SerializeField, Min(0.1f)] private float cellDuration = 0.5f;
     [SerializeField, Min(1)] private int beatCells = 3;
-    [SerializeField, Min(0)] private int leadInBeats = 2;
+    [SerializeField, Min(0)] private int leadInBeats = 4;
     [SerializeField, Range(0f, 0.25f)] private float pairWindow = 0.1f;
     [SerializeField, Range(0f, 1f)] private float metronomeVolume = 0.6f;
+    [SerializeField, Range(-0.3f, 0.5f), Tooltip("Seconds added to Unity's mixer latency. " +
+        "Raise it when clicks sound after the cursor moves, for example on Bluetooth speakers; lower it when they sound first.")]
+    private float audioLatencyOffset;
 
     internal static readonly Color EmptyColor = Color.white;
     internal static readonly Color SuccessColor = new Color32(76, 195, 105, 255);
@@ -46,6 +51,9 @@ public sealed class RhythmMinigameView : MonoBehaviour
     private Texture2D ringTexture;
     private AudioSource metronome;
     private AudioClip metronomeClip;
+    private readonly RhythmMinigameClock audioClock = new RhythmMinigameClock();
+    private double clockOrigin;
+    private float outputLatency;
 
     internal RhythmMinigameJudge Judge => judge;
     internal RectTransform Strip => strip;
@@ -84,7 +92,7 @@ public sealed class RhythmMinigameView : MonoBehaviour
         controls = bar != null ? bar.State : null;
         if (controls != null) controls.MinigameChanged += OnMinigameChanged;
         GameEventBus.OnValidHit += OnHit;
-        if (controls != null && controls.IsMinigameActive) Begin(Time.unscaledTime);
+        if (controls != null && controls.IsMinigameActive) Begin();
     }
 
     private void OnDisable()
@@ -108,18 +116,21 @@ public sealed class RhythmMinigameView : MonoBehaviour
 
     private void OnMinigameChanged(bool active)
     {
-        if (active) Begin(Time.unscaledTime);
+        if (active) Begin();
         else Close();
     }
 
-    internal void Begin(float now)
+    internal void Begin()
     {
         if (strip == null) return;
         ScreenInstrument instrument = controls != null ? controls.Instrument : ScreenInstrument.Janggu;
         IReadOnlyList<MinigameStroke> score = RhythmMinigameScores.For(instrument);
         float leadIn = leadInBeats * RhythmMinigameMetronome.BeatSeconds(beatCells, cellDuration);
-        judge = new RhythmMinigameJudge(score, now + ScheduleDelay + leadIn, cellDuration, pairWindow);
-        StartMetronome(score.Count, AudioSettings.dspTime + ScheduleDelay);
+        clockOrigin = SampleClock();
+        outputLatency = EstimateOutputLatency();
+        // Game time 0 is now; the track and the first count-in click start after the scheduling delay.
+        judge = new RhythmMinigameJudge(score, ScheduleDelay + leadIn, cellDuration, pairWindow);
+        StartMetronome(score.Count, clockOrigin - audioClock.Shift + ScheduleDelay);
         judge.CellJudged += Paint;
         title.text = instrument == ScreenInstrument.Buk ? "북" : "장구";
         EnsureCells(score.Count);
@@ -130,7 +141,7 @@ public sealed class RhythmMinigameView : MonoBehaviour
             if (used) cells[i].Show(score[i], i, score.Count);
         }
         strip.gameObject.SetActive(true);
-        Tick(now);
+        Tick(GameTime());
         Layout();
     }
 
@@ -142,7 +153,24 @@ public sealed class RhythmMinigameView : MonoBehaviour
         if (strip != null) strip.gameObject.SetActive(false);
     }
 
-    private void OnHit(HitEvent hit) => HandleHit(hit, Time.unscaledTime);
+    private void OnHit(HitEvent hit)
+    {
+        if (judge != null) HandleHit(hit, GameTime());
+    }
+
+    private double SampleClock() => audioClock.Sample(AudioSettings.dspTime, Time.realtimeSinceStartupAsDouble);
+
+    /// <summary>Seconds since Begin in the audio being heard.</summary>
+    private float GameTime() => (float)(SampleClock() - clockOrigin) - outputLatency;
+
+    // Unity mixes this far ahead of the speaker; the device's own latency is not reported.
+    private float EstimateOutputLatency()
+    {
+        AudioSettings.GetDSPBufferSize(out int bufferLength, out int bufferCount);
+        int rate = AudioSettings.outputSampleRate;
+        float mixer = rate > 0 ? bufferLength * (float)bufferCount / rate : 0f;
+        return Mathf.Max(0f, mixer + audioLatencyOffset);
+    }
 
     internal void HandleHit(HitEvent hit, float now)
     {
@@ -156,7 +184,7 @@ public sealed class RhythmMinigameView : MonoBehaviour
 
     private void Update()
     {
-        if (judge != null) Tick(Time.unscaledTime);
+        if (judge != null) Tick(GameTime());
     }
 
     internal void Tick(float now)

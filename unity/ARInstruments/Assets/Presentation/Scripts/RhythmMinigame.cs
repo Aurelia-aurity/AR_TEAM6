@@ -180,7 +180,8 @@ public sealed class RhythmMinigameJudge
 /// <summary>
 /// Synthesises the metronome as one mono track so a single scheduled play keeps every
 /// click sample-accurate. Clicks fall every <c>beatCells</c> cells, starting with
-/// <c>leadInBeats</c> count-in clicks; the click on the score's first cell is accented.
+/// <c>leadInBeats</c> count-in clicks. The first count-in click and the click on the first
+/// cell of each pass over the score are accented.
 /// </summary>
 public static class RhythmMinigameMetronome
 {
@@ -204,12 +205,13 @@ public static class RhythmMinigameMetronome
         if (!(cellDuration > 0f)) throw new ArgumentOutOfRangeException(nameof(cellDuration));
 
         int clicks = ClickCount(cellCount, beatCells, leadInBeats);
+        int beatsPerBar = clicks - leadInBeats;
         double beat = BeatSeconds(beatCells, cellDuration);
         int clickLength = (int)Math.Ceiling(ClickSeconds * sampleRate);
         var samples = new float[(int)Math.Round((clicks - 1) * beat * sampleRate) + clickLength];
         for (int click = 0; click < clicks; click++)
         {
-            bool accent = click == leadInBeats;
+            bool accent = click == 0 || (click >= leadInBeats && (click - leadInBeats) % beatsPerBar == 0);
             double frequency = accent ? AccentFrequency : BeatFrequency;
             float level = volume * (accent ? 1f : BeatLevel);
             int offset = (int)Math.Round(click * beat * sampleRate);
@@ -222,5 +224,46 @@ public static class RhythmMinigameMetronome
             }
         }
         return samples;
+    }
+}
+
+/// <summary>
+/// A continuous, never-decreasing clock on the scale of <c>AudioSettings.dspTime</c>.
+/// The DSP clock only advances once per audio buffer, so readings between buffers are
+/// extrapolated with the realtime clock. If the DSP clock restarts, for example after an
+/// audio device change, the clock carries on and <see cref="Shift"/> records the offset.
+/// </summary>
+public sealed class RhythmMinigameClock
+{
+    private bool started;
+    private double dspSeen;
+    private double realSeen;
+    private double last;
+
+    /// <summary>Clock time minus Shift is the matching <c>AudioSettings.dspTime</c>.</summary>
+    public double Shift { get; private set; }
+
+    public double Sample(double dsp, double real)
+    {
+        if (!started)
+        {
+            started = true;
+            dspSeen = dsp;
+            realSeen = real;
+            last = dsp;
+        }
+        else if (dsp + Shift < dspSeen)
+        {
+            Shift = dspSeen + (real - realSeen) - dsp;
+            dspSeen = dsp + Shift;
+            realSeen = real;
+        }
+        else if (dsp + Shift != dspSeen)
+        {
+            dspSeen = dsp + Shift;
+            realSeen = real;
+        }
+        last = Math.Max(last, dspSeen + (real - realSeen));
+        return last;
     }
 }
