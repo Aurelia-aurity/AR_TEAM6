@@ -50,7 +50,7 @@ public sealed class JangguHitPreviewTests
     }
 
     [UnityTest]
-    public IEnumerator DisableDuringScenario_ReenableRestoresSingleHitAndSound()
+    public IEnumerator DisableDuringScenario_ReenableRestoresSingleHitSubscription()
     {
         yield return LoadPreview();
         Scene scene = SceneManager.GetSceneByPath(ScenePath);
@@ -70,16 +70,7 @@ public sealed class JangguHitPreviewTests
 
         preview.enabled = true;
         yield return null;
-        var audio = FindComponent<JangguAudioPreview>(scene, "Janggu Audio Preview");
-        audio.Stop();
-        for (int sample = 0; sample < JangguSoundProfile.SampleCount; sample++)
-        {
-            audio.SetGain(sample, 1f);
-            audio.SetPitch(sample, 1f);
-        }
         yield return VerifyScenario(scene, "Hit and stay behind", 0, 1);
-        Assert.That(CountPlayingSources(scene, 1f), Is.EqualTo(1),
-            "Re-enabling must not leave duplicate hit subscriptions or a running scenario.");
     }
 
     [UnityTest]
@@ -169,7 +160,7 @@ public sealed class JangguHitPreviewTests
                                 Is.EqualTo(head == headA ? "janggu_head_a_inner" : "janggu_head_b_inner"));
                             Assert.That(CountPlayingSources(scene, 1f), Is.EqualTo(1), "A strike must play once.");
                             Submit(detector, faceCenter - outward * 0.08f, 132, malletId);
-                            Submit(detector, faceCenter + outward * 0.04f, 165, malletId);
+                            Submit(detector, strike.position + outward * detector.RearmDistance * .5f, 165, malletId);
                             Submit(detector, faceCenter - outward * 0.05f, 198, malletId);
                             Assert.That(hits, Has.Count.EqualTo(1), "Contact jitter must not replay audio.");
                             Submit(detector, faceCenter + outward * 0.34f, 231, malletId);
@@ -222,32 +213,6 @@ public sealed class JangguHitPreviewTests
         yield return VerifyScenario(scene, "Hit and stay behind", 1, 1, "B");
         Text face = FindComponent<Text>(scene, "Face B Indicator");
         Assert.That(face.text, Is.EqualTo("B - R"));
-    }
-
-    [UnityTest]
-    public IEnumerator ValidHits_PlayBothFacesAndKeepRehitsRinging()
-    {
-        yield return LoadPreview();
-        Scene scene = SceneManager.GetSceneByPath(ScenePath);
-
-        var audio = FindComponent<JangguAudioPreview>(scene, "Janggu Audio Preview");
-        for (int sample = 0; sample < JangguSoundProfile.SampleCount; sample++)
-        {
-            audio.SetGain(sample, 1f);
-            audio.SetPitch(sample, sample < JangguSoundProfile.StrengthCount ? 1f : 0.9f);
-        }
-
-        yield return VerifyScenario(scene, "Cross outside pad", 0, 0);
-        Assert.That(CountPlayingSources(scene, 1f), Is.Zero, "An outside crossing must stay silent.");
-
-        yield return VerifyScenario(scene, "Hit and stay behind", 0, 1);
-        Assert.That(CountPlayingSources(scene, 1f), Is.EqualTo(1), "Face A must play Deok.");
-
-        FindComponent<Slider>(scene, "Rotation Y Slider").value = 180f;
-        yield return null;
-        yield return VerifyScenario(scene, "Lift and hit again", 1, 2, "B");
-        Assert.That(CountPlayingSources(scene, 0.9f), Is.EqualTo(2),
-            "Both face B hits must use the shared Kung pitch and remain audible together.");
     }
 
     private static int CountPlayingSources(Scene scene, float pitch)

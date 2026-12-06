@@ -61,7 +61,9 @@ public sealed class InstrumentHitRuntimeTests
                         Publish(faceCenter - outward * 0.05f, 66);
                         Assert.That(played.Count, Is.EqualTo(before + 1));
                         Assert.That(played[before], Is.EqualTo(instrument * 6 + face * 3));
-                        Publish(faceCenter + outward * 0.05f, 99);
+                        var selectedSurfaces = instrument == 0 ? jangguSurfaces : bukSurfaces;
+                        Transform strike = face == 0 ? selectedSurfaces.PadA.HitSurface : selectedSurfaces.PadB.HitSurface;
+                        Publish(strike.position + outward * runtime.Detection.RearmDistance * .5f, 99);
                         Publish(faceCenter - outward * 0.05f, 132);
                         Assert.That(played.Count, Is.EqualTo(before + 1), "Jitter must not replay.");
                         Publish(faceCenter + outward * 0.4f, 165);

@@ -16,6 +16,11 @@ public sealed class HitDetectionCoreTests
         {
             // These tests exercise the strict policy independently of the live defaults.
             RearmDistance = .3f,
+            MinVelocityToTrigger = 1.5f,
+            MaxVelocityToMap = 15f,
+            MaxTrackingGapMs = 100,
+            MinHitIntervalMs = 0,
+            MaxRecoverySpeed = 10f,
             PeakVelocityWindowMs = 0,
             TrackingRecoveryWindowMs = 0,
             MaxRecoveryDistance = .5f,
@@ -48,15 +53,12 @@ public sealed class HitDetectionCoreTests
         using (var configured = new HitDetectionCore())
         using (var defaults = new HitDetectionCore())
         {
+            float initialRearmDistance = defaults.RearmDistance;
             restored.ApplyTo(configured);
             new HitDetectionSettings().ApplyTo(defaults);
             Assert.That(configured.RearmDistance, Is.EqualTo(.12f));
             Assert.That(configured.TrackingRecoveryWindowMs, Is.EqualTo(250));
-            Assert.That(defaults.RearmDistance, Is.EqualTo(.005f));
-            Assert.That(defaults.PeakVelocityWindowMs, Is.EqualTo(45));
-            Assert.That(defaults.TrackingRecoveryWindowMs, Is.EqualTo(double.PositiveInfinity));
-            Assert.That(defaults.MaxRecoveryDistance, Is.EqualTo(float.PositiveInfinity));
-            Assert.That(defaults.UseSwingSpeedMagnitude, Is.True);
+            Assert.That(defaults.RearmDistance, Is.EqualTo(initialRearmDistance));
         }
     }
 

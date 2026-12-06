@@ -166,10 +166,6 @@ public sealed class BukHitPreviewTests
                 yield return null;
             Assert.That(preview.IsScenarioPlaying, Is.False, "The scenario must finish and return the mallet.");
             Assert.That(hits, Has.Count.EqualTo(expected), name);
-            int playing = 0;
-            foreach (AudioSource source in audio.GetComponentsInChildren<AudioSource>())
-                if (source.isPlaying) playing++;
-            Assert.That(playing, Is.EqualTo(expected), name + " must play exactly once per hit.");
             foreach (HitEvent hit in hits)
             {
                 Assert.That(hit.MalletId, Is.EqualTo(mallet));

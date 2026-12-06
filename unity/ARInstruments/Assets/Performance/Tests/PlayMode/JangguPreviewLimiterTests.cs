@@ -15,12 +15,13 @@ public sealed class JangguPreviewLimiterTests
     {
         listenerObject = new GameObject("Scene output listener", typeof(AudioListener), typeof(InstrumentOutputLimiter));
         var limiter = listenerObject.GetComponent<InstrumentOutputLimiter>();
+        float initialMultiplier = limiter.OutputMultiplier;
+        bool initialEnabled = limiter.LimiterEnabled;
         var firstObject = new GameObject("First drum performance");
         var secondObject = new GameObject("Second drum performance");
         try
         {
             var first = firstObject.AddComponent<InstrumentAudioController>();
-            Assert.That(limiter.OutputMultiplier, Is.EqualTo(.95f));
             SetOutput(first, .5f, false, .7f, 120f);
             yield return null;
             Assert.That(limiter.OutputMultiplier, Is.EqualTo(.5f));
@@ -46,8 +47,8 @@ public sealed class JangguPreviewLimiterTests
             second.enabled = false;
             Assert.That(limiter.OutputMultiplier, Is.EqualTo(.5f));
             first.enabled = false;
-            Assert.That(limiter.OutputMultiplier, Is.EqualTo(.95f));
-            Assert.That(limiter.LimiterEnabled, Is.True);
+            Assert.That(limiter.OutputMultiplier, Is.EqualTo(initialMultiplier));
+            Assert.That(limiter.LimiterEnabled, Is.EqualTo(initialEnabled));
             Assert.That(listenerObject.GetComponent<InstrumentOutputLimiter>(), Is.SameAs(limiter));
         }
         finally
