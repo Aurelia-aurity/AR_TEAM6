@@ -43,8 +43,9 @@ internal sealed class HitDetectionSettingsDrawer : PropertyDrawer
     {
         float y = area.y;
         Header("타격 감도");
-        Field("minVelocityToTrigger", "최소 타격 속도 (m/s)", "이 속도를 넘어야 타격으로 인정합니다. 낮추면 약한 동작에도 반응합니다.");
-        Field("maxVelocityToMap", "최대 강도 기준 (m/s)", "이 속도부터 타격 강도가 100%입니다. 최소 타격 속도보다 크게 설정하세요.");
+        Field("minVelocityToTrigger", "타격 인정 최소 속도 (m/s)", "이 속도를 넘어야 타격으로 인정합니다. 중·강 소리의 기준 속도에는 영향을 주지 않습니다.");
+        Field("mediumSoundSpeed", "중 소리 기준 속도 (m/s)", "인정된 타격이 이 속도 이상이면 중 소리를 선택합니다. 강 기준 미만에서는 이 속도보다 느리면 약 소리입니다.");
+        Field("strongSoundSpeed", "강 소리 기준 속도 (m/s)", "인정된 타격이 이 속도 이상이면 강 소리를 선택합니다. 중 기준 이상으로 설정하세요. 같거나 더 낮으면 중 기준부터 강 소리가 선택됩니다.");
         Field("useSwingSpeedMagnitude", "전체 스윙 속도 사용", "켜면 전체 이동 속도로 타격 속도와 강도를 계산하고, 끄면 타격면 안쪽 방향 속도를 사용합니다.");
         Field("peakVelocityWindowMs", "피크 속도 유지 (ms)", "교차 직전의 최대 속도를 유지하는 시간입니다. 0이면 끕니다.");
         Header("연타 · 중복 타격 방지");

@@ -49,6 +49,9 @@ MonoBehaviour:
     rearmDistance: 0.005
     minVelocityToTrigger: 1.5
     maxVelocityToMap: 15
+    soundSpeedSettingsVersion: 1
+    mediumSoundSpeed: 3.93
+    strongSoundSpeed: 5.55
     maxTrackingGapMs: 100
     minHitIntervalMs: 0
     peakVelocityWindowMs: 45

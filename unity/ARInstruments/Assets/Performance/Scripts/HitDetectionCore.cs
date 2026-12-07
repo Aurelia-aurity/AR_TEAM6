@@ -28,11 +28,15 @@ public sealed class InstrumentPad
 
 /// <summary>Scene-owned 3D hit settings, initialized from HitDetectionCore defaults.</summary>
 [Serializable]
-public sealed class HitDetectionSettings
+public sealed class HitDetectionSettings : ISerializationCallbackReceiver
 {
     [SerializeField, Min(0f)] private float rearmDistance;
     [SerializeField, Min(0f)] private float minVelocityToTrigger;
-    [SerializeField, Min(0f)] private float maxVelocityToMap;
+    // 이전 씬의 선형 강도 설정을 중·강 속도 경계로 변환하기 위해 보관한다.
+    [SerializeField, HideInInspector] private float maxVelocityToMap;
+    [SerializeField, HideInInspector] private int soundSpeedSettingsVersion;
+    [SerializeField, Min(0f)] private float mediumSoundSpeed;
+    [SerializeField, Min(0f)] private float strongSoundSpeed;
     [SerializeField, Min(0f)] private double maxTrackingGapMs;
     [SerializeField, Min(0f)] private double minHitIntervalMs;
     [SerializeField, Min(0f)] private double peakVelocityWindowMs;
@@ -50,6 +54,8 @@ public sealed class HitDetectionSettings
         rearmDistance = defaults.RearmDistance;
         minVelocityToTrigger = defaults.MinVelocityToTrigger;
         maxVelocityToMap = defaults.MaxVelocityToMap;
+        mediumSoundSpeed = defaults.MediumSoundSpeed;
+        strongSoundSpeed = defaults.StrongSoundSpeed;
         maxTrackingGapMs = defaults.MaxTrackingGapMs;
         minHitIntervalMs = defaults.MinHitIntervalMs;
         peakVelocityWindowMs = defaults.PeakVelocityWindowMs;
@@ -62,7 +68,8 @@ public sealed class HitDetectionSettings
         if (core == null) throw new ArgumentNullException(nameof(core));
         core.RearmDistance = rearmDistance;
         core.MinVelocityToTrigger = minVelocityToTrigger;
-        core.MaxVelocityToMap = maxVelocityToMap;
+        core.MediumSoundSpeed = mediumSoundSpeed;
+        core.StrongSoundSpeed = strongSoundSpeed;
         core.MaxTrackingGapMs = maxTrackingGapMs;
         core.MinHitIntervalMs = minHitIntervalMs;
         core.PeakVelocityWindowMs = peakVelocityWindowMs;
@@ -73,6 +80,17 @@ public sealed class HitDetectionSettings
         else
             core.MaxRecoverySpeed = float.PositiveInfinity;
         core.UseSwingSpeedMagnitude = useSwingSpeedMagnitude;
+    }
+
+    public void OnBeforeSerialize() => soundSpeedSettingsVersion = 1;
+
+    public void OnAfterDeserialize()
+    {
+        if (soundSpeedSettingsVersion != 0) return;
+        float range = Mathf.Max(0f, maxVelocityToMap - minVelocityToTrigger);
+        mediumSoundSpeed = minVelocityToTrigger + range * InstrumentSoundBinding.MediumForceThreshold;
+        strongSoundSpeed = minVelocityToTrigger + range * InstrumentSoundBinding.StrongForceThreshold;
+        soundSpeedSettingsVersion = 1;
     }
 }
 
@@ -88,7 +106,22 @@ public sealed class HitDetectionCore : IDisposable
     /// <summary>Margin, in the struck surface local units, beyond its head outline; lifting past it also rearms.</summary>
     public float LiftExitMargin { get; set; } = 0.01f;
     public float MinVelocityToTrigger { get; set; } = 1.5f;
-    public float MaxVelocityToMap { get; set; } = 15.0f;
+    public float MediumSoundSpeed { get; set; } = 3.93f;
+    public float StrongSoundSpeed { get; set; } = 5.55f;
+
+    // Main의 기존 3D fallback 설정을 이전과 같은 소리 경계로 연결한다.
+    private float legacyMaxVelocityToMap = 15f;
+    public float MaxVelocityToMap
+    {
+        get => legacyMaxVelocityToMap;
+        set
+        {
+            legacyMaxVelocityToMap = value;
+            float range = Mathf.Max(0f, value - MinVelocityToTrigger);
+            MediumSoundSpeed = MinVelocityToTrigger + range * InstrumentSoundBinding.MediumForceThreshold;
+            StrongSoundSpeed = MinVelocityToTrigger + range * InstrumentSoundBinding.StrongForceThreshold;
+        }
+    }
     public double MaxTrackingGapMs { get; set; } = 100.0;
     /// <summary>Minimum cooldown in milliseconds between consecutive hits from the same mallet (0 disables).</summary>
     public double MinHitIntervalMs { get; set; } = 0.0;
@@ -653,14 +686,21 @@ public sealed class HitDetectionCore : IDisposable
     /// </summary>
     private float CalculateNormalizedHitStrength(float speed)
     {
-        float speedRange = MaxVelocityToMap - MinVelocityToTrigger;
-        if (speedRange <= Mathf.Epsilon)
+        float mediumSpeed = Mathf.Max(0f, MediumSoundSpeed);
+        float strongSpeed = Mathf.Max(mediumSpeed, StrongSoundSpeed);
+        float mediumForce = InstrumentSoundBinding.MediumForceThreshold;
+        float strongForce = InstrumentSoundBinding.StrongForceThreshold;
+        float speedRange = strongSpeed - mediumSpeed;
+        if (speed >= strongSpeed)
         {
-            return speed >= MaxVelocityToMap ? 1.0f : 0.0f;
+            if (speedRange <= Mathf.Epsilon) return 1f;
+            return Mathf.Clamp01(strongForce + (speed - strongSpeed) * (strongForce - mediumForce) / speedRange);
         }
-
-        return Mathf.Clamp01(
-            (speed - MinVelocityToTrigger) / speedRange);
+        if (speed >= mediumSpeed)
+            return Mathf.Min(strongForce - 0.000001f,
+                Mathf.Lerp(mediumForce, strongForce, (speed - mediumSpeed) / speedRange));
+        return Mathf.Min(mediumForce - 0.000001f,
+            mediumForce * Mathf.Clamp01(speed / mediumSpeed));
     }
 
     /// <summary>
