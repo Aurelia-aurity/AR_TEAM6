@@ -278,6 +278,94 @@ public sealed class HitDetectionCoreTests
     }
 
     [Test]
+    public void SideSwitch_OneMalletHitsOppositeHeadWithoutRetreatingFromStruckHead()
+    {
+        // Head A faces +Z at the origin, head B faces -Z at z = -0.5 (a two-headed drum).
+        var headB = new GameObject("Head B Strike Surface");
+        try
+        {
+            headB.transform.SetPositionAndRotation(new Vector3(0f, 0f, -0.5f), Quaternion.Euler(0f, 180f, 0f));
+            core.RegisterPad(new InstrumentPad
+            {
+                PadId = "head_b",
+                HitSurface = headB.transform,
+                HitBox2D = new Rect(-0.1f, -0.1f, 0.2f, 0.2f)
+            });
+            core.RearmDistance = .005f;
+            core.UseSwingSpeedMagnitude = true;
+
+            SampleWorld(new Vector3(0f, 0f, 0.1f), 0);
+            SampleWorld(new Vector3(0f, 0f, -0.05f), 20);
+            Assert.That(hits, Has.Count.EqualTo(1));
+            Assert.That(hits[0].InstrumentId, Is.EqualTo("test_pad"));
+
+            // The tip passes through head A and carries on to head B's side, never retreating in front of A.
+            SampleWorld(new Vector3(0f, 0f, -0.3f), 50);
+            SampleWorld(new Vector3(0f, 0f, -0.6f), 80);
+            Assert.That(hits, Has.Count.EqualTo(1));
+
+            SampleWorld(new Vector3(0f, 0f, -0.45f), 100);
+            Assert.That(hits, Has.Count.EqualTo(2), "Head A's lock must not block a strike on head B.");
+            Assert.That(hits[1].InstrumentId, Is.EqualTo("head_b"));
+        }
+        finally
+        {
+            Object.DestroyImmediate(headB);
+        }
+    }
+
+    [Test]
+    public void StruckHeadLock_StillCoversItsRimRegion()
+    {
+        core.ClearPads();
+        core.RegisterPad(new InstrumentPad
+        {
+            PadId = "inner",
+            HitSurface = surface.transform,
+            Shape = PadShape.Circle,
+            OuterRadius = 0.1f
+        });
+        core.RegisterPad(new InstrumentPad
+        {
+            PadId = "outer",
+            HitSurface = surface.transform,
+            Shape = PadShape.Annulus,
+            InnerRadius = 0.1f,
+            OuterRadius = 0.2f
+        });
+        core.RearmDistance = .03f;
+
+        Sample(.1f, 0);
+        Sample(-.01f, 20);
+        Assert.That(hits, Has.Count.EqualTo(1));
+
+        // A short jitter onto the rim of the same head, without rearming, must not sound again.
+        Sample(.02f, 30, x: .15f);
+        Sample(-.01f, 40, x: .15f);
+        Assert.That(hits, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void LiftingTipOutOfStruckHeadOutline_Rearms()
+    {
+        Sample(.1f, 0);
+        Sample(-.05f, 20);
+        Assert.That(hits, Has.Count.EqualTo(1));
+
+        // Still inside the head's outline (0.1 + 0.01 margin) and not retreated by RearmDistance: locked.
+        SampleLocal(0f, .105f, -.02f, 40);
+        Sample(.05f, 60);
+        Sample(-.05f, 80);
+        Assert.That(hits, Has.Count.EqualTo(1));
+
+        // Lifting the tip above the head rearms without first retreating 0.3 in front of it.
+        SampleLocal(0f, .2f, -.02f, 100);
+        Sample(.05f, 120);
+        Sample(-.05f, 140);
+        Assert.That(hits, Has.Count.EqualTo(2));
+    }
+
+    [Test]
     public void MalletStoppingInFrontOfSurface_DoesNotTriggerHit()
     {
         Sample(0.40f, 0);
@@ -891,6 +979,9 @@ public sealed class HitDetectionCoreTests
     }
 
     private Vector3 LocalToWorld(float x, float z) => surface.transform.TransformPoint(new Vector3(x, 0f, z));
+
+    private void SampleLocal(float x, float y, float z, double timestampMs) =>
+        SampleWorld(surface.transform.TransformPoint(new Vector3(x, y, z)), timestampMs);
 
     private void Sample(float z, double timestampMs, float x = 0f, int malletId = 0, float confidence = 1f, long version = 0)
     {

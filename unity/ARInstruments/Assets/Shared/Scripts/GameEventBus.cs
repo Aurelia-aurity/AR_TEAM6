@@ -149,6 +149,7 @@ public static class GameEventBus
         OnMalletColorCalibrationReset = null;
         OnMalletTrackingDiagnostic = null;
         OnValidHit = null;
+        OnHitSoundPlayed = null;
     }
 
     // A -> B, C: left and right mallet states from one analyzed frame.
@@ -207,6 +208,10 @@ public static class GameEventBus
     {
         OnMalletTrackingDiagnostic?.Invoke(diagnostic);
     }
+
+    // Sample strength follows the audio bank order: strong, medium, weak.
+    public static event Action<string, int> OnHitSoundPlayed;
+    public static void PublishHitSoundPlayed(string region, int strength) => OnHitSoundPlayed?.Invoke(region, strength);
 
     // C -> presentation and audio: one valid hit.
     public static Action<HitEvent> OnValidHit;

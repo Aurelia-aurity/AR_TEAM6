@@ -106,43 +106,43 @@ public sealed class InstrumentAudioController : MonoBehaviour
         }
 
         int strength = InstrumentSoundBinding.GetStrengthIndex(hit.HitForce);
+        bool played;
         switch (hit.InstrumentId)
         {
             case "janggu_head_a_inner":
-                PlaySample(jangguProfile, primarySource, strength);
+                played = PlaySample(jangguProfile, primarySource, strength);
                 break;
             case "janggu_head_a_outer":
-                PlaySample(jangguProfile, primarySource, strength, true);
+                played = PlaySample(jangguProfile, primarySource, strength, true);
                 break;
             case "janggu_head_b_inner":
-                PlaySample(jangguProfile, secondarySource, StrengthCount + strength);
+                played = PlaySample(jangguProfile, secondarySource, StrengthCount + strength);
                 break;
             case "janggu_head_b_outer":
-                PlaySample(jangguProfile, secondarySource, StrengthCount + strength, true);
+                played = PlaySample(jangguProfile, secondarySource, StrengthCount + strength, true);
                 break;
             case "buk_head_a_inner":
             case "buk_head_b_inner":
-                PlaySample(bukProfile, secondarySource, strength);
+                played = PlaySample(bukProfile, secondarySource, strength);
                 break;
             case "buk_head_a_outer":
             case "buk_head_b_outer":
-                PlaySample(bukProfile, secondarySource, strength, true);
+                played = PlaySample(bukProfile, secondarySource, strength, true);
                 break;
+            default:
+                return;
         }
+
+        if (played) GameEventBus.PublishHitSoundPlayed(hit.InstrumentId, strength);
     }
 
-    private void PlaySample(InstrumentSoundProfile profile, AudioSource template, int sample, bool outer = false)
+    private bool PlaySample(InstrumentSoundProfile profile, AudioSource template, int sample, bool outer = false)
     {
-        if (profile == null) return;
+        if (profile == null) return false;
         AudioClip clip = profile.GetSample(sample);
         float gain = profile.GetRegionGain(sample, outer);
         float pitch = profile.GetPlaybackPitch(sample, outer);
-        Play(template, clip, gain, pitch);
-    }
-
-    private void Play(AudioSource template, AudioClip clip, float gain, float pitch)
-    {
-        if (isActiveAndEnabled) voices.Play(template, clip, gain, pitch);
+        return voices.Play(template, clip, gain, pitch);
     }
 
     private AudioSource CreateTemplateSource(string sourceName)
