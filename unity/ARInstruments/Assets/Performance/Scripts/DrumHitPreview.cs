@@ -14,6 +14,13 @@ public abstract class DrumHitPreview : MonoBehaviour, IBeginDragHandler, IDragHa
     /// <summary>Returns the instrument-specific sound label without triggering playback.</summary>
     protected abstract string GetHitSoundLabel(HitEvent hit);
 
+    [SerializeField] private HitDetectionSettings hitSettings = new HitDetectionSettings();
+
+    protected virtual void OnValidate()
+    {
+        if (runtime != null) hitSettings.ApplyTo(runtime.Detection);
+    }
+
     [SerializeField] private Camera previewCamera;
 
     [SerializeField] private RectTransform leftMarker;
@@ -71,6 +78,7 @@ public abstract class DrumHitPreview : MonoBehaviour, IBeginDragHandler, IDragHa
         initialRotation = InstrumentRoot.localRotation;
         initialScale = InstrumentRoot.localScale;
         runtime = new InstrumentHitRuntime(strikeSurfaces.Pads);
+        hitSettings.ApplyTo(runtime.Detection);
         runtime.Subscribe();
         GameEventBus.OnValidHit += CountHit;
 
@@ -120,6 +128,7 @@ public abstract class DrumHitPreview : MonoBehaviour, IBeginDragHandler, IDragHa
             padA = strikeSurfaces.PadA;
             padB = strikeSurfaces.PadB;
             runtime = new InstrumentHitRuntime(strikeSurfaces.Pads);
+            hitSettings.ApplyTo(runtime.Detection);
             runtime.Subscribe();
         }
         RepositionMallets();

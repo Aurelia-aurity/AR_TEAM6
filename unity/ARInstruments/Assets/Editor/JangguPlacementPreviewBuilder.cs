@@ -18,7 +18,7 @@ public static class JangguPlacementPreviewBuilder
             throw new InvalidOperationException("Janggu placement scene already exists; preserve manual edits.");
 
         var scene = EditorSceneManager.OpenScene("Assets/Presentation/Scenes/CameraDisplayPreview.unity");
-        CameraDisplayView display = UnityEngine.Object.FindFirstObjectByType<CameraDisplayView>();
+        CameraDisplayView display = UnityEngine.Object.FindAnyObjectByType<CameraDisplayView>();
         if (display == null) throw new InvalidOperationException("Camera display is missing.");
         Transform canvas = display.transform;
         // Keep at least the reference canvas size so the pose rows and Reset fit on wide screens.

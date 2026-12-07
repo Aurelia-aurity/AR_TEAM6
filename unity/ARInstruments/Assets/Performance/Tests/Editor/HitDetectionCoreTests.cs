@@ -12,7 +12,20 @@ public sealed class HitDetectionCoreTests
     public void SetUp()
     {
         hits.Clear();
-        core = new HitDetectionCore();
+        core = new HitDetectionCore
+        {
+            // These tests exercise the strict policy independently of the live defaults.
+            RearmDistance = .3f,
+            MinVelocityToTrigger = 1.5f,
+            MaxVelocityToMap = 15f,
+            MaxTrackingGapMs = 100,
+            MinHitIntervalMs = 0,
+            MaxRecoverySpeed = 10f,
+            PeakVelocityWindowMs = 0,
+            TrackingRecoveryWindowMs = 0,
+            MaxRecoveryDistance = .5f,
+            UseSwingSpeedMagnitude = false
+        };
         surface = new GameObject("Strike Surface");
         core.RegisterPad(new InstrumentPad
         {
@@ -29,6 +42,97 @@ public sealed class HitDetectionCoreTests
         GameEventBus.OnValidHit -= hits.Add;
         core.Dispose();
         Object.DestroyImmediate(surface);
+    }
+
+    [Test]
+    public void SceneSettings_RoundTripKeepsOverridesIndependent()
+    {
+        var settings = new HitDetectionSettings();
+        JsonUtility.FromJsonOverwrite("{\"rearmDistance\":0.12,\"limitTrackingRecoveryWindow\":true,\"trackingRecoveryWindowMs\":250}", settings);
+        var restored = JsonUtility.FromJson<HitDetectionSettings>(JsonUtility.ToJson(settings));
+        using (var configured = new HitDetectionCore())
+        using (var defaults = new HitDetectionCore())
+        {
+            float initialRearmDistance = defaults.RearmDistance;
+            restored.ApplyTo(configured);
+            new HitDetectionSettings().ApplyTo(defaults);
+            Assert.That(configured.RearmDistance, Is.EqualTo(.12f));
+            Assert.That(configured.TrackingRecoveryWindowMs, Is.EqualTo(250));
+            Assert.That(defaults.RearmDistance, Is.EqualTo(initialRearmDistance));
+        }
+    }
+
+    [TestCase(true, 0)]
+    [TestCase(false, 1)]
+    public void RecoverySpeedLimit_CanBeDisabledAndRestored(bool limited, int expectedHits)
+    {
+        var settings = new HitDetectionSettings();
+        JsonUtility.FromJsonOverwrite("{\"maxRecoverySpeed\":2,\"limitRecoverySpeed\":" + limited.ToString().ToLowerInvariant() + "}", settings);
+        var restored = JsonUtility.FromJson<HitDetectionSettings>(JsonUtility.ToJson(settings));
+        restored.ApplyTo(core);
+        Sample(.2f, 0);
+        Sample(0, 5, confidence: 0);
+        Sample(-.05f, 50);
+        Assert.That(hits, Has.Count.EqualTo(expectedHits));
+
+        JsonUtility.FromJsonOverwrite("{\"limitRecoverySpeed\":true}", restored);
+        restored.ApplyTo(core);
+        Assert.That(core.MaxRecoverySpeed, Is.EqualTo(2f), "Disabling the limit must preserve the configured speed.");
+    }
+
+    [Test]
+    public void SceneSettings_MissingSpeedToggleKeepsExistingLimit()
+    {
+        var settings = JsonUtility.FromJson<HitDetectionSettings>("{\"maxRecoverySpeed\":3}");
+        settings.ApplyTo(core);
+        Assert.That(core.MaxRecoverySpeed, Is.EqualTo(3f));
+    }
+
+    [TestCase(3.99f, 2)]
+    [TestCase(4f, 1)]
+    [TestCase(5.99f, 1)]
+    [TestCase(6f, 0)]
+    [TestCase(8f, 0)]
+    public void SoundSpeedThresholds_SelectExpectedSample(float speed, int expectedSample)
+    {
+        core.MediumSoundSpeed = 4f;
+        core.StrongSoundSpeed = 6f;
+        Sample(.2f, 0);
+        Sample(-.05f, .25 / speed * 1000);
+        Assert.That(hits, Has.Count.EqualTo(1));
+        Assert.That(InstrumentSoundBinding.GetStrengthIndex(hits[0].HitForce), Is.EqualTo(expectedSample));
+    }
+
+    [TestCase(1f, 1)]
+    [TestCase(3f, 1)]
+    [TestCase(5f, 0)]
+    public void MinimumTriggerSpeed_OnlyChangesHitAcceptance(float minimumSpeed, int expectedHits)
+    {
+        core.MediumSoundSpeed = 4f;
+        core.StrongSoundSpeed = 6f;
+        core.MinVelocityToTrigger = minimumSpeed;
+        Sample(.2f, 0);
+        Sample(-.05f, 62.5);
+        Assert.That(hits, Has.Count.EqualTo(expectedHits));
+        if (expectedHits != 0)
+            Assert.That(InstrumentSoundBinding.GetStrengthIndex(hits[0].HitForce), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void LegacySceneSettings_ConvertSoundBoundariesAndKeepThemIndependentAfterSave()
+    {
+        var settings = JsonUtility.FromJson<HitDetectionSettings>(
+            "{\"minVelocityToTrigger\":2,\"maxVelocityToMap\":12}");
+        settings.ApplyTo(core);
+        Assert.That(core.MediumSoundSpeed, Is.EqualTo(3.8f).Within(.0001f));
+        Assert.That(core.StrongSoundSpeed, Is.EqualTo(5f).Within(.0001f));
+
+        var restored = JsonUtility.FromJson<HitDetectionSettings>(JsonUtility.ToJson(settings));
+        JsonUtility.FromJsonOverwrite("{\"minVelocityToTrigger\":1}", restored);
+        restored.ApplyTo(core);
+        Assert.That(core.MinVelocityToTrigger, Is.EqualTo(1f));
+        Assert.That(core.MediumSoundSpeed, Is.EqualTo(3.8f).Within(.0001f));
+        Assert.That(core.StrongSoundSpeed, Is.EqualTo(5f).Within(.0001f));
     }
 
     [Test]
@@ -307,6 +411,14 @@ public sealed class HitDetectionCoreTests
             SampleWorld(new Vector3(0f, 0f, -0.45f), 100);
             Assert.That(hits, Has.Count.EqualTo(2), "Head A's lock must not block a strike on head B.");
             Assert.That(hits[1].InstrumentId, Is.EqualTo("head_b"));
+
+            // B면을 친 뒤에도 B면 앞쪽으로 물러나지 않고 A면으로 돌아가 칠 수 있어야 한다.
+            SampleWorld(new Vector3(0f, 0f, -0.2f), 130);
+            SampleWorld(new Vector3(0f, 0f, 0.1f), 160);
+            Assert.That(hits, Has.Count.EqualTo(2));
+            SampleWorld(new Vector3(0f, 0f, -0.05f), 180);
+            Assert.That(hits, Has.Count.EqualTo(3), "Head B's lock must not block returning to head A.");
+            Assert.That(hits[2].InstrumentId, Is.EqualTo("test_pad"));
         }
         finally
         {

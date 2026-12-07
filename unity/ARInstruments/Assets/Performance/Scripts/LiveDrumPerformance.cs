@@ -4,8 +4,12 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public sealed class LiveDrumPerformance : MonoBehaviour
 {
-    /// <summary>Lowest mallet tip speed, in metres per second, that sounds a strike.</summary>
-    [SerializeField, Min(0.1f)] private float minStrikeSpeed = 1.0f;
+    [SerializeField] private HitDetectionSettings hitSettings = new HitDetectionSettings();
+
+    private void OnValidate()
+    {
+        if (hits != null) hitSettings.ApplyTo(hits.Detection);
+    }
 
     private DrumStrikeSurfaces surfaces;
     private InstrumentHitRuntime hits;
@@ -43,13 +47,7 @@ public sealed class LiveDrumPerformance : MonoBehaviour
         if (ready)
         {
             hits = new InstrumentHitRuntime(surfaces.Pads);
-            hits.Detection.TrackingRecoveryWindowMs = double.PositiveInfinity;
-            hits.Detection.MaxRecoveryDistance = float.PositiveInfinity;
-            hits.Detection.UseSwingSpeedMagnitude = true;
-            hits.Detection.MinVelocityToTrigger = minStrikeSpeed;
-            hits.Detection.RearmDistance = .005f;
-            hits.Detection.MinHitIntervalMs = 0.0;
-            hits.Detection.PeakVelocityWindowMs = 45.0;
+            hitSettings.ApplyTo(hits.Detection);
             hits.Subscribe();
         }
 

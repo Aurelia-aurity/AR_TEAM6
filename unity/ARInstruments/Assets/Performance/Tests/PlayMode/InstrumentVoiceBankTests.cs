@@ -34,6 +34,8 @@ public sealed class InstrumentVoiceBankTests
     {
         Assert.That(bank.CanPlay(2), Is.True);
         Assert.That(bank.Play(primary, clip, 1f, 1f), Is.True);
+        Assert.That(Playing().Single().volume, Is.EqualTo(1f),
+            "The voice must not apply another output multiplier before the listener.");
         Assert.That(bank.Play(secondary, clip, 1f, 1f), Is.True);
         yield return new WaitForSecondsRealtime(0.15f);
         bank.Tick();

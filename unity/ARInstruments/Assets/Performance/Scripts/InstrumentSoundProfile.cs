@@ -4,7 +4,6 @@ using UnityEngine;
 public abstract class InstrumentSoundProfile : ScriptableObject
 {
     public const int StrengthCount = 3;
-    public const float PlaybackGain = 0.95f;
     // Temporary listening comparison with output peak protection enabled.
     public static readonly bool OutputLimiterEnabled = true;
     public const float MaxGain = 5f;
@@ -14,6 +13,15 @@ public abstract class InstrumentSoundProfile : ScriptableObject
     public const float MaxOuterPitchMultiplier = 1.2f;
     [SerializeField] private Vector2 outerPitchMultipliers = Vector2.one;
     [SerializeField, Range(0f, 1f)] private float outerVolume = 0.65f;
+    protected InstrumentSoundProfile() { }
+
+    // Only initializes new profiles; Unity restores saved asset values after construction.
+    protected InstrumentSoundProfile(Vector2 defaultOuterPitches, float defaultOuterVolume)
+    {
+        outerPitchMultipliers = defaultOuterPitches;
+        outerVolume = defaultOuterVolume;
+    }
+
     public float OuterVolume => Mathf.Clamp01(outerVolume);
     public void SetOuterVolume(float value)
     {

@@ -335,8 +335,8 @@ internal sealed class InstrumentSoundProfileEditor : Editor
                 return;
             }
 
-            firstVolume *= InstrumentSoundProfile.PlaybackGain;
-            secondVolume *= InstrumentSoundProfile.PlaybackGain;
+            firstVolume *= InstrumentOutputSettings.DefaultMultiplier;
+            secondVolume *= InstrumentOutputSettings.DefaultMultiplier;
 
             // Unity의 에셋 미리듣기는 임포트된 클립을 사용한다.
             string mixError = null;

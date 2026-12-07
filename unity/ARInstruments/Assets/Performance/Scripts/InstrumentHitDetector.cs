@@ -45,6 +45,13 @@ public sealed class InstrumentHitDetector : MonoBehaviour
     [SerializeField, Min(0.0f)] private float minHitIntervalMs = 0.0f;
     [SerializeField, Min(0.0f)] private float peakVelocityWindowMs = 45.0f;
 
+    [SerializeField] private bool limitTrackingRecoveryWindow;
+    [SerializeField, Min(0f)] private double trackingRecoveryWindowMs = 200;
+    [SerializeField] private bool limitRecoveryDistance;
+    [SerializeField, Min(0f)] private float maxRecoveryDistance = .5f;
+    [SerializeField, Min(0f)] private float maxRecoverySpeed = 10f;
+    [SerializeField] private bool useSwingSpeedMagnitude = false;
+
     private HitDetectionCore core;
     private ScreenSpaceHitDetector screenSpaceDetector;
     private DrumStrikeSurfaces surfaces;
@@ -85,8 +92,10 @@ public sealed class InstrumentHitDetector : MonoBehaviour
         {
             core = new HitDetectionCore
             {
-                TrackingRecoveryWindowMs = double.PositiveInfinity,
-                MaxRecoveryDistance = float.PositiveInfinity,
+                TrackingRecoveryWindowMs = limitTrackingRecoveryWindow ? trackingRecoveryWindowMs : double.PositiveInfinity,
+                MaxRecoveryDistance = limitRecoveryDistance ? maxRecoveryDistance : float.PositiveInfinity,
+                MaxRecoverySpeed = maxRecoverySpeed,
+                UseSwingSpeedMagnitude = useSwingSpeedMagnitude,
                 RearmDistance = rearmDistance,
                 MinVelocityToTrigger = minVelocityToTrigger,
                 MaxVelocityToMap = maxVelocityToMap,

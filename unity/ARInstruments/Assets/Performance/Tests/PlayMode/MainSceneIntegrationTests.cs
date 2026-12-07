@@ -45,6 +45,10 @@ public sealed class MainSceneIntegrationTests
         var audioController = UnityEngine.Object.FindAnyObjectByType<InstrumentAudioController>();
         Assert.That(hitDetector, Is.Not.Null);
         Assert.That(audioController, Is.Not.Null);
+        Assert.That(hitDetector.gameObject.name, Is.EqualTo("DrumPerformance"));
+        Assert.That(audioController.gameObject, Is.SameAs(hitDetector.gameObject));
+        Assert.That(hitDetector.GetComponent<LiveDrumPerformance>().enabled, Is.False,
+            "Main must retain only its 2D detector to avoid duplicate hit events.");
         Assert.That(hitDetector.ActivePadCount, Is.EqualTo(4));
         Assert.That(hitDetector.IsUsing2DImpulseTrigger, Is.True);
 

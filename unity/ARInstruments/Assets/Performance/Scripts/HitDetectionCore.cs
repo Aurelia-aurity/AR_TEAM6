@@ -26,6 +26,74 @@ public sealed class InstrumentPad
     public float OuterRadius;
 }
 
+/// <summary>Scene-owned 3D hit settings, initialized from HitDetectionCore defaults.</summary>
+[Serializable]
+public sealed class HitDetectionSettings : ISerializationCallbackReceiver
+{
+    [SerializeField, Min(0f)] private float rearmDistance;
+    [SerializeField, Min(0f)] private float minVelocityToTrigger;
+    // 이전 씬의 선형 강도 설정을 중·강 속도 경계로 변환하기 위해 보관한다.
+    [SerializeField, HideInInspector] private float maxVelocityToMap;
+    [SerializeField, HideInInspector] private int soundSpeedSettingsVersion;
+    [SerializeField, Min(0f)] private float mediumSoundSpeed;
+    [SerializeField, Min(0f)] private float strongSoundSpeed;
+    [SerializeField, Min(0f)] private double maxTrackingGapMs;
+    [SerializeField, Min(0f)] private double minHitIntervalMs;
+    [SerializeField, Min(0f)] private double peakVelocityWindowMs;
+    [SerializeField, Tooltip("Disable for unlimited recovery time.")] private bool limitTrackingRecoveryWindow;
+    [SerializeField, Min(0f)] private double trackingRecoveryWindowMs = 200;
+    [SerializeField, Tooltip("Disable for unlimited recovery distance.")] private bool limitRecoveryDistance;
+    [SerializeField, Min(0f)] private float maxRecoveryDistance = .5f;
+    [SerializeField, Tooltip("Disable for unlimited recovery speed.")] private bool limitRecoverySpeed = true;
+    [SerializeField, Min(0f)] private float maxRecoverySpeed;
+    [SerializeField] private bool useSwingSpeedMagnitude;
+
+    public HitDetectionSettings()
+    {
+        var defaults = new HitDetectionCore();
+        rearmDistance = defaults.RearmDistance;
+        minVelocityToTrigger = defaults.MinVelocityToTrigger;
+        maxVelocityToMap = defaults.MaxVelocityToMap;
+        mediumSoundSpeed = defaults.MediumSoundSpeed;
+        strongSoundSpeed = defaults.StrongSoundSpeed;
+        maxTrackingGapMs = defaults.MaxTrackingGapMs;
+        minHitIntervalMs = defaults.MinHitIntervalMs;
+        peakVelocityWindowMs = defaults.PeakVelocityWindowMs;
+        maxRecoverySpeed = defaults.MaxRecoverySpeed;
+        useSwingSpeedMagnitude = defaults.UseSwingSpeedMagnitude;
+    }
+
+    public void ApplyTo(HitDetectionCore core)
+    {
+        if (core == null) throw new ArgumentNullException(nameof(core));
+        core.RearmDistance = rearmDistance;
+        core.MinVelocityToTrigger = minVelocityToTrigger;
+        core.MediumSoundSpeed = mediumSoundSpeed;
+        core.StrongSoundSpeed = strongSoundSpeed;
+        core.MaxTrackingGapMs = maxTrackingGapMs;
+        core.MinHitIntervalMs = minHitIntervalMs;
+        core.PeakVelocityWindowMs = peakVelocityWindowMs;
+        core.TrackingRecoveryWindowMs = limitTrackingRecoveryWindow ? trackingRecoveryWindowMs : double.PositiveInfinity;
+        core.MaxRecoveryDistance = limitRecoveryDistance ? maxRecoveryDistance : float.PositiveInfinity;
+        if (limitRecoverySpeed)
+            core.MaxRecoverySpeed = maxRecoverySpeed;
+        else
+            core.MaxRecoverySpeed = float.PositiveInfinity;
+        core.UseSwingSpeedMagnitude = useSwingSpeedMagnitude;
+    }
+
+    public void OnBeforeSerialize() => soundSpeedSettingsVersion = 1;
+
+    public void OnAfterDeserialize()
+    {
+        if (soundSpeedSettingsVersion != 0) return;
+        float range = Mathf.Max(0f, maxVelocityToMap - minVelocityToTrigger);
+        mediumSoundSpeed = minVelocityToTrigger + range * InstrumentSoundBinding.MediumForceThreshold;
+        strongSoundSpeed = minVelocityToTrigger + range * InstrumentSoundBinding.StrongForceThreshold;
+        soundSpeedSettingsVersion = 1;
+    }
+}
+
 /// <summary>
 /// Module C hit detection. It consumes MalletState and publishes HitEvent.
 /// </summary>
@@ -34,22 +102,37 @@ public sealed class HitDetectionCore : IDisposable
     private const float MinSurfaceScale = 1e-6f;
 
     /// <summary>Distance in world units the tip must retreat in front of the surface to strike again.</summary>
-    public float RearmDistance { get; set; } = 0.3f;
-    /// <summary>Margin, in the struck surface's local units, beyond its head outline; lifting the tip past it also rearms.</summary>
+    public float RearmDistance { get; set; } = 0.005f;
+    /// <summary>Margin, in the struck surface local units, beyond its head outline; lifting past it also rearms.</summary>
     public float LiftExitMargin { get; set; } = 0.01f;
     public float MinVelocityToTrigger { get; set; } = 1.5f;
-    public float MaxVelocityToMap { get; set; } = 15.0f;
+    public float MediumSoundSpeed { get; set; } = 3.93f;
+    public float StrongSoundSpeed { get; set; } = 5.55f;
+
+    // Main의 기존 3D fallback 설정을 이전과 같은 소리 경계로 연결한다.
+    private float legacyMaxVelocityToMap = 15f;
+    public float MaxVelocityToMap
+    {
+        get => legacyMaxVelocityToMap;
+        set
+        {
+            legacyMaxVelocityToMap = value;
+            float range = Mathf.Max(0f, value - MinVelocityToTrigger);
+            MediumSoundSpeed = MinVelocityToTrigger + range * InstrumentSoundBinding.MediumForceThreshold;
+            StrongSoundSpeed = MinVelocityToTrigger + range * InstrumentSoundBinding.StrongForceThreshold;
+        }
+    }
     public double MaxTrackingGapMs { get; set; } = 100.0;
     /// <summary>Minimum cooldown in milliseconds between consecutive hits from the same mallet (0 disables).</summary>
     public double MinHitIntervalMs { get; set; } = 0.0;
     /// <summary>Lookback window in milliseconds to retain peak inward swing velocity across jittery crossing frames (0 disables).</summary>
-    public double PeakVelocityWindowMs { get; set; } = 0.0;
+    public double PeakVelocityWindowMs { get; set; } = 45.0;
 
-    /// <summary>Opt-in recovery window from the last valid sample; positive infinity disables the time limit.</summary>
-    public double TrackingRecoveryWindowMs { get; set; } = 0.0;
-    public float MaxRecoveryDistance { get; set; } = 0.5f;
+    /// <summary>Recovery window from the last valid sample; positive infinity disables the time limit.</summary>
+    public double TrackingRecoveryWindowMs { get; set; } = double.PositiveInfinity;
+    public float MaxRecoveryDistance { get; set; } = float.PositiveInfinity;
     public float MaxRecoverySpeed { get; set; } = 10.0f;
-    public bool UseSwingSpeedMagnitude { get; set; }
+    public bool UseSwingSpeedMagnitude { get; set; } = true;
 
     private readonly List<InstrumentPad> activePads = new List<InstrumentPad>();
     private readonly MalletHitState leftMallet = new MalletHitState();
@@ -312,7 +395,7 @@ public sealed class HitDetectionCore : IDisposable
         if (double.IsNaN(TrackingRecoveryWindowMs) || elapsedMs <= 0.0
             || elapsedMs > TrackingRecoveryWindowMs
             || float.IsNaN(MaxRecoveryDistance) || MaxRecoveryDistance <= 0f
-            || !IsFinite(MaxRecoverySpeed) || MaxRecoverySpeed <= 0f)
+            || float.IsNaN(MaxRecoverySpeed) || MaxRecoverySpeed <= 0f)
             return false;
 
         float distance = Vector3.Distance(previous.Position, current.Position);
@@ -603,14 +686,21 @@ public sealed class HitDetectionCore : IDisposable
     /// </summary>
     private float CalculateNormalizedHitStrength(float speed)
     {
-        float speedRange = MaxVelocityToMap - MinVelocityToTrigger;
-        if (speedRange <= Mathf.Epsilon)
+        float mediumSpeed = Mathf.Max(0f, MediumSoundSpeed);
+        float strongSpeed = Mathf.Max(mediumSpeed, StrongSoundSpeed);
+        float mediumForce = InstrumentSoundBinding.MediumForceThreshold;
+        float strongForce = InstrumentSoundBinding.StrongForceThreshold;
+        float speedRange = strongSpeed - mediumSpeed;
+        if (speed >= strongSpeed)
         {
-            return speed >= MaxVelocityToMap ? 1.0f : 0.0f;
+            if (speedRange <= Mathf.Epsilon) return 1f;
+            return Mathf.Clamp01(strongForce + (speed - strongSpeed) * (strongForce - mediumForce) / speedRange);
         }
-
-        return Mathf.Clamp01(
-            (speed - MinVelocityToTrigger) / speedRange);
+        if (speed >= mediumSpeed)
+            return Mathf.Min(strongForce - 0.000001f,
+                Mathf.Lerp(mediumForce, strongForce, (speed - mediumSpeed) / speedRange));
+        return Mathf.Min(mediumForce - 0.000001f,
+            mediumForce * Mathf.Clamp01(speed / mediumSpeed));
     }
 
     /// <summary>

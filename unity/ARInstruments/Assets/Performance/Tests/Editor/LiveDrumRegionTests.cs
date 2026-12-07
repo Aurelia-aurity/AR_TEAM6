@@ -28,7 +28,11 @@ public sealed class LiveDrumRegionTests
             $"Assets/Presentation/Prefabs/{instrument}.prefab"), root.transform);
         model.transform.SetPositionAndRotation(new Vector3(.3f, .2f, 1.4f), Quaternion.Euler(15f, 37f, 9f));
         model.transform.localScale = Vector3.one * scale;
-        host.AddComponent<LiveDrumPerformance>();
+        var performance = host.AddComponent<LiveDrumPerformance>();
+        // 소프트 타격 검증용 기준을 명시하여 실제 Live 튜닝 기본값과 분리한다.
+        var settings = new SerializedObject(performance);
+        settings.FindProperty("hitSettings").FindPropertyRelative("minVelocityToTrigger").floatValue = 1f;
+        settings.ApplyModifiedPropertiesWithoutUndo();
         var hits = new List<HitEvent>();
         GameEventBus.OnValidHit += hits.Add;
         try

@@ -107,7 +107,8 @@ public sealed class InstrumentVoiceBank
         Configure(available, template);
         available.Sequence = ++sequence;
         available.Envelope.Begin(pitch);
-        available.Source.volume = InstrumentSoundProfile.PlaybackGain;
+        // The listener applies the scene output multiplier once after mixing.
+        available.Source.volume = 1f;
         available.Source.pitch = pitch;
         available.Source.PlayOneShot(clip, gain);
         return true;

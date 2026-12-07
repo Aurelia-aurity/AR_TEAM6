@@ -11,6 +11,67 @@ public sealed class JangguPreviewLimiterTests
 
 #if UNITY_EDITOR
     [UnityTest]
+    public IEnumerator SceneOutputSettings_UpdateFinalMixAndRestoreSharedLimiter()
+    {
+        listenerObject = new GameObject("Scene output listener", typeof(AudioListener), typeof(InstrumentOutputLimiter));
+        var limiter = listenerObject.GetComponent<InstrumentOutputLimiter>();
+        float initialMultiplier = limiter.OutputMultiplier;
+        bool initialEnabled = limiter.LimiterEnabled;
+        var firstObject = new GameObject("First drum performance");
+        var secondObject = new GameObject("Second drum performance");
+        try
+        {
+            var first = firstObject.AddComponent<InstrumentAudioController>();
+            SetOutput(first, .5f, false, .7f, 120f);
+            yield return null;
+            Assert.That(limiter.OutputMultiplier, Is.EqualTo(.5f));
+            Assert.That(limiter.LimiterEnabled, Is.False);
+            Assert.That(limiter.OutputCeiling, Is.EqualTo(.7f));
+            Assert.That(limiter.ReleaseMs, Is.EqualTo(120f).Within(.001f));
+
+            // Invoke Unity's DSP callback deterministically to inspect the final sample data.
+            var process = typeof(InstrumentOutputLimiter).GetMethod("OnAudioFilterRead",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var samples = new[] { .8f, -.8f };
+            process.Invoke(limiter, new object[] { samples, 2 });
+            Assert.That(samples, Is.EqualTo(new[] { .4f, -.4f }).Within(.0001f));
+
+            var second = secondObject.AddComponent<InstrumentAudioController>();
+            SetOutput(second, 2f, true, .6f, 50f);
+            yield return null;
+            samples = new[] { .8f, -.8f };
+            process.Invoke(limiter, new object[] { samples, 2 });
+            Assert.That(samples[0], Is.EqualTo(.6f).Within(.0001f));
+            Assert.That(samples[1], Is.EqualTo(-.6f).Within(.0001f));
+
+            second.enabled = false;
+            Assert.That(limiter.OutputMultiplier, Is.EqualTo(.5f));
+            first.enabled = false;
+            Assert.That(limiter.OutputMultiplier, Is.EqualTo(initialMultiplier));
+            Assert.That(limiter.LimiterEnabled, Is.EqualTo(initialEnabled));
+            Assert.That(listenerObject.GetComponent<InstrumentOutputLimiter>(), Is.SameAs(limiter));
+        }
+        finally
+        {
+            Object.Destroy(firstObject);
+            Object.Destroy(secondObject);
+        }
+        yield return null;
+    }
+
+    private static void SetOutput(InstrumentAudioController controller, float multiplier, bool enabled,
+        float ceiling, float releaseMs)
+    {
+        var serialized = new UnityEditor.SerializedObject(controller);
+        var settings = serialized.FindProperty("outputSettings");
+        settings.FindPropertyRelative("outputMultiplier").floatValue = multiplier;
+        settings.FindPropertyRelative("limiterEnabled").boolValue = enabled;
+        settings.FindPropertyRelative("ceiling").floatValue = ceiling;
+        settings.FindPropertyRelative("releaseMs").floatValue = releaseMs;
+        serialized.ApplyModifiedProperties();
+    }
+
+    [UnityTest]
     public IEnumerator DisabledPreview_PairButtonStaysSilentUntilReenabled()
     {
         const string scenePath = "Assets/Performance/Scenes/JangguAudioPreview.unity";

@@ -739,12 +739,6 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 419987144912059104, guid: b4996c2f380d8544caebb453dcb053ec, type: 3}
       insertIndex: -1
       addedObject: {fileID: 951146287}
-    - targetCorrespondingSourceObject: {fileID: 419987144912059104, guid: b4996c2f380d8544caebb453dcb053ec, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 951146288}
-    - targetCorrespondingSourceObject: {fileID: 419987144912059104, guid: b4996c2f380d8544caebb453dcb053ec, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 951146289}
   m_SourcePrefab: {fileID: 100100000, guid: b4996c2f380d8544caebb453dcb053ec, type: 3}
 --- !u!114 &951146282 stripped
 MonoBehaviour:
@@ -791,34 +785,19 @@ MonoBehaviour:
   markerBukInstrument: {fileID: 2177081881113483414, guid: bb7e887fa1248954180f13a02b8c9e32, type: 3}
   markerCameraDeviceName:
   markerCalibrationProfilePath: docs/calibration/droidcam-primary-1280x720.json
---- !u!114 &951146288
-MonoBehaviour:
+--- !u!1001 &951146292
+PrefabInstance:
   m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 951146286}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 1df58e092d2b47eb91da505e1d2ad21f, type: 3}
-  m_Name:
-  m_EditorClassIdentifier: ARInstruments.Performance::LiveDrumPerformance
---- !u!114 &951146289
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 951146286}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 13fee10fe6b8a04448f97880bc3e643b, type: 3}
-  m_Name:
-  m_EditorClassIdentifier: ARInstruments.Performance::InstrumentAudioController
-  jangguProfile: {fileID: 11400000, guid: 5ac6474f567b4921acc61eab7473d597, type: 2}
-  bukProfile: {fileID: 11400000, guid: ad45262f1c3c4c339a720abec4a2ac72, type: 2}
-  primarySource: {fileID: 0}
-  secondarySource: {fileID: 0}
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications: []
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: e454eb9df5c64ed68cd07ed8994cd018, type: 3}
 --- !u!114 &1017082504
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1051,6 +1030,7 @@ MonoBehaviour:
   trackerShader: {fileID: 7200000, guid: 3d6f8a1c4e7b9d2f5a0c3e6b8d1f4a44, type: 3}
   cameraDebugger: {fileID: 0}
   cameraDeviceName:
+  invertVerticalTracking: 1
   leftLowerHSV: {x: 0.8, y: 0.4, z: 0.4}
   leftUpperHSV: {x: 0.95, y: 1, z: 1}
   rightLowerHSV: {x: 0.25, y: 0.4, z: 0.4}
@@ -1115,6 +1095,7 @@ SceneRoots:
   - {fileID: 410087041}
   - {fileID: 832575519}
   - {fileID: 951146281}
+  - {fileID: 951146292}
   - {fileID: 1912995730}
   - {fileID: 831220828}
   - {fileID: 505546744}

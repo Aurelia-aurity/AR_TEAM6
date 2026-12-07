@@ -25,7 +25,7 @@
 | 덕 피치 | `1.01` | `0.99` | `1.0` |
 | 쿵 피치 | `0.9` | `0.9` | `0.9` |
 
-재생할 때 개별 음량에 공통 출력 `0.95`배를 곱한다. 예를 들어 쿵 약의 음량 `3.1`은 리미터 처리 전 배율 `2.945`가 된다. 비교 기준인 덩도 공통 출력을 적용한다. 공통 출력은 [InstrumentSoundProfile.PlaybackGain](../unity/ARInstruments/Assets/Performance/Scripts/InstrumentSoundProfile.cs)에서 조정한다. 현재 WAV는 앞뒤 무음 정리를 유지하며, 오프라인 3dB 피크 가공은 제거한 상태다. 가공 내역은 [저작물 이용 고지](../NOTICE.md)를 참고한다.
+재생할 때 개별 음량에 공통 출력 `0.95`배를 곱한다. 예를 들어 쿵 약의 음량 `3.1`은 리미터 처리 전 배율 `2.945`가 된다. 비교 기준인 덩도 공통 출력을 적용한다. 실제 연주 씬의 공통 출력은 DrumPerformance의 출력 배율에서 조정한다. 프리뷰의 기본 배율은 InstrumentOutputSettings.DefaultMultiplier를 사용한다. 현재 WAV는 앞뒤 무음 정리를 유지하며, 오프라인 3dB 피크 가공은 제거한 상태다. 가공 내역은 [저작물 이용 고지](../NOTICE.md)를 참고한다.
 
 공통 감쇠 후 합쳐진 신호에는 [InstrumentPeakLimiter](../unity/ARInstruments/Assets/Performance/Scripts/InstrumentPeakLimiter.cs)를 적용한다. 샘플 피크의 상한은 `0.98`이며, 상한을 넘는 순간 모든 채널에 같은 감쇠를 적용한다. 피크가 지나가면 감쇠를 서서히 해제한다. 회복 시정수는 `50ms`로, 완전히 복원되는 데 걸리는 시간과는 다르다. 리미터가 작동하는 구간에서는 타격의 세기 차이와 음색이 달라질 수 있다.
 
@@ -87,3 +87,15 @@ Play Mode에서는 아래 잔향 제어를 적용한다. **Stop playback**은 �
 - [리미터 단위테스트](../unity/ARInstruments/Assets/Performance/Tests/Editor/InstrumentPeakLimiterTests.cs) 11개와 기존 프로필 테스트 14개, 총 25개가 EditMode에서 통과했다. 작은 신호 통과, 양수·음수 피크 제한, 좌우 채널 균형, 버퍼 간 연속성, `44.1kHz`·`48kHz` 회복 동작, 무음·빈 배열 처리를 검사한다.
 
 위 결과는 임시 프로젝트의 오디오 처리 및 관련 테스트 범위다. 원본 프로젝트 전체 테스트, 실제 출력 장치의 청취 품질과 타격감은 추가 확인 대상이다.
+
+## 실제 연주 씬의 공통 출력 설정
+
+Main과 JangguPlacementLive의 DrumPerformance → Instrument Audio Controller → 공통 출력 · 리미터에서 씬별로 설정한다. 출력 배율 기본값은 기존과 같은 0.95이며, 1은 감쇠 없음, 0은 최종 출력 음소거다. 음원별 재생 단계에는 공통 배율을 곱하지 않고 Listener의 최종 믹스에서 한 번만 적용한다. 리미터 기본값은 사용, 출력 상한 0.98, 복원 시간 50ms다. 설정은 최종 믹스에서 출력 배율 → 리미터 순서로 처리한다.
+
+AudioListener와 실제 InstrumentOutputLimiter는 Main Camera에 둔다. 설정은 프리팹 인스턴스 Override로 씬에 저장되며 Play 중 수정은 다음 프레임부터 반영된다. 최종 Listener 믹스 전체에 적용하므로 같은 Listener의 다른 소리에도 영향을 준다. 복원 시간이 길면 피크 이후 음량이 천천히 돌아온다. Play 중 수정은 종료하면 되돌아가므로 영구 저장은 Play 종료 후 수행한다.
+
+여러 DrumPerformance를 Additive 씬에서 함께 활성화하면 가장 최근에 활성화된 컨트롤러의 출력 설정을 사용한다. 해당 컨트롤러를 끄면 이전 컨트롤러 설정으로 복원되며, 마지막 컨트롤러가 해제되면 기존 프리뷰용 기본 출력 설정으로 돌아간다.
+
+리미터 사용을 끄면 출력 상한과 복원 시간 입력칸은 비활성화된다. 기존 수치는 유지되며 리미터를 다시 켜면 적용된다. 출력 배율은 리미터 사용 여부와 관계없이 적용되므로 계속 조절할 수 있다.
+
+새 장구·북 프로필의 수치 초기값은 최신 Live 씬에서 연결하는 저장 프로필을 기준으로 한다. 장구 Outer 음량은 0.61, 덕·쿵 Outer 피치 배수는 1.11·1.13이고, 북 Outer 음량은 0.65, 피치 배수는 1.10이다. 기존 에셋의 저장된 튜닝값은 생성자 초기값으로 덮어쓰지 않는다.
