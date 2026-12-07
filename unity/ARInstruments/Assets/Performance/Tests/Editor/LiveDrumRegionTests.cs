@@ -28,7 +28,11 @@ public sealed class LiveDrumRegionTests
             $"Assets/Presentation/Prefabs/{instrument}.prefab"), root.transform);
         model.transform.SetPositionAndRotation(new Vector3(.3f, .2f, 1.4f), Quaternion.Euler(15f, 37f, 9f));
         model.transform.localScale = Vector3.one * scale;
-        host.AddComponent<LiveDrumPerformance>();
+        var performance = host.AddComponent<LiveDrumPerformance>();
+        // 소프트 타격 검증용 기준을 명시하여 실제 Live 튜닝 기본값과 분리한다.
+        var settings = new SerializedObject(performance);
+        settings.FindProperty("hitSettings").FindPropertyRelative("minVelocityToTrigger").floatValue = 1f;
+        settings.ApplyModifiedPropertiesWithoutUndo();
         var hits = new List<HitEvent>();
         GameEventBus.OnValidHit += hits.Add;
         try
@@ -54,8 +58,11 @@ public sealed class LiveDrumRegionTests
                 // Inside the old outer rectangle, outside the visible leather circle.
                 CheckStroke((tangent + up) * (outerRadius * .9f), null);
                 CheckStroke(Vector3.zero, null, withdrawal: true);
+                // A gentle 1.2 m/s stroke sounds; a 0.8 m/s drift through the leather does not.
+                CheckStroke(Vector3.zero, "inner", speed: 1.2f);
+                CheckStroke(Vector3.zero, null, speed: .8f);
 
-                void CheckStroke(Vector3 offset, string expected, bool withdrawal = false)
+                void CheckStroke(Vector3 offset, string expected, bool withdrawal = false, float speed = 4f)
                 {
                     long version = GameEventBus.ContextVersion + 1;
                     GameEventBus.BeginContext(version);
@@ -70,9 +77,10 @@ public sealed class LiveDrumRegionTests
                     local.x = sign > 0 ? bounds.max.x : bounds.min.x;
                     Vector3 point = inner.transform.TransformPoint(local) + offset;
                     int before = hits.Count;
-                    float direction = withdrawal ? -1f : 1f;
-                    Publish(point + outward * (.04f * direction), 100);
-                    Publish(point - outward * (.04f * direction), 120);
+                    // Two samples 20 ms apart, each half the stroke from the leather.
+                    float halfStroke = speed * .01f * (withdrawal ? -1f : 1f);
+                    Publish(point + outward * halfStroke, 100);
+                    Publish(point - outward * halfStroke, 120);
                     Assert.That(hits.Count - before, Is.EqualTo(expected == null ? 0 : 1), $"{instrument}/{side}/{offset}/{withdrawal}");
                     if (expected != null) Assert.That(hits[hits.Count - 1].InstrumentId, Is.EqualTo(prefix + expected));
 
